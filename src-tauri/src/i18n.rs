@@ -44,6 +44,7 @@ pub enum Text {
     MenuEdit,
     MenuView,
     MenuWindow,
+    Settings,
 }
 
 pub fn t(text: Text) -> &'static str {
@@ -90,6 +91,8 @@ pub fn t(text: Text) -> &'static str {
         (MenuView, En) => "View",
         (MenuWindow, Nl) => "Venster",
         (MenuWindow, En) => "Window",
+        (Settings, Nl) => "Instellingen…",
+        (Settings, En) => "Settings…",
     }
 }
 

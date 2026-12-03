@@ -125,7 +125,7 @@ fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, raw: &Url) {
     // mail app): a new message in its own window.
     if raw.scheme() == "mailto" {
         match current(app).and_then(|ws| shortcuts::compose_from_mailto(&ws, raw)) {
-            Some(url) => open_window(app, url, Some((900.0, 760.0))),
+            Some(url) => open_url_window(app, url, Some((900.0, 760.0))),
             None => show_main(app),
         }
         return;
@@ -157,7 +157,7 @@ fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, raw: &Url) {
 }
 
 /// A new app window on a 1plek address (new message, part of 1plek in its own window).
-fn open_window<R: Runtime>(app: &AppHandle<R>, url: Url, size: Option<(f64, f64)>) {
+fn open_url_window<R: Runtime>(app: &AppHandle<R>, url: Url, size: Option<(f64, f64)>) {
     let label = format!("w{}", WINDOW_SEQ.fetch_add(1, Ordering::Relaxed));
     let (w, h) = size.unwrap_or((1280.0, 820.0));
     let _ = window_builder(app, &label, WebviewUrl::External(url))
@@ -168,9 +168,32 @@ fn open_window<R: Runtime>(app: &AppHandle<R>, url: Url, size: Option<(f64, f64)
         .build();
 }
 
+/// A named window (settings): one per key, opening it again brings it forward.
+fn open_keyed_window<R: Runtime>(app: &AppHandle<R>, key: &str, path: &str) {
+    let Some(url) = current(app).and_then(|ws| shortcuts::in_workspace(&ws, path)) else {
+        show_main(app);
+        return;
+    };
+    let label = format!("k-{key}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.navigate(url);
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = window_builder(app, &label, WebviewUrl::External(url))
+        .inner_size(1080.0, 760.0)
+        .min_inner_size(720.0, 520.0)
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(&title);
+        })
+        .build();
+}
+
 fn open_path_in_window<R: Runtime>(app: &AppHandle<R>, path: &str, size: Option<(f64, f64)>) {
     match current(app).and_then(|ws| shortcuts::in_workspace(&ws, path)) {
-        Some(url) => open_window(app, url, size),
+        Some(url) => open_url_window(app, url, size),
         None => show_main(app),
     }
 }
@@ -188,6 +211,7 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         id::OPEN => show_main(app),
         id::NEW_MESSAGE => open_path_in_window(app, "/admin/compose?popup=1", Some((900.0, 760.0))),
         id::NEW_WINDOW => open_path_in_window(app, "/", None),
+        id::SETTINGS => open_keyed_window(app, "account", "/admin/account/window"),
         id::SEARCH => menus::search(app),
         id::RELOAD => menus::reload_focused(app),
         id::SWITCH => {
@@ -283,6 +307,39 @@ fn browser_login(app: AppHandle, login: State<BrowserLogin>) -> Result<(), Strin
     let ws = current(&app).ok_or(t(Text::ChooseWorkspaceFirst))?;
     let url = browser_login::start(&login, &ws).ok_or(t(Text::CouldNotStartLogin))?;
     app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// A page asks for its settings as a window of their own (account, company
+/// settings). `key` keeps one window per kind; the path stays in the workspace.
+#[tauri::command]
+fn open_window(app: AppHandle, path: String, key: String) -> Result<(), String> {
+    let key_ok = !key.is_empty() && key.len() <= 30 && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !key_ok || !shortcuts::safe_path(&path) {
+        return Err("invalid".into());
+    }
+    open_keyed_window(&app, &key, &path);
+    Ok(())
+}
+
+/// From a separate window: open something in the main window (and close this one).
+#[tauri::command]
+fn open_in_main(app: AppHandle, window: tauri::WebviewWindow, path: String, close: Option<bool>) -> Result<(), String> {
+    if !shortcuts::safe_path(&path) {
+        return Err("invalid".into());
+    }
+    menus::open_in_main(&app, &path);
+    if close.unwrap_or(false) && window.label() != MAIN {
+        let _ = window.close();
+    }
+    Ok(())
+}
+
+/// Close the separate window the page runs in (never the main window).
+#[tauri::command]
+fn close_window(window: tauri::WebviewWindow) {
+    if window.label() != MAIN {
+        let _ = window.close();
+    }
 }
 
 /// The parts of 1plek and the top of "Waiting for you", for the menus.
@@ -407,6 +464,9 @@ pub fn run() {
             current_workspace,
             set_autostart,
             set_shortcuts,
+            open_window,
+            open_in_main,
+            close_window,
             browser_login
         ])
         .setup(|app| {

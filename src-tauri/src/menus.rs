@@ -16,6 +16,7 @@ pub mod id {
     pub const OPEN: &str = "open";
     pub const NEW_MESSAGE: &str = "new-message";
     pub const NEW_WINDOW: &str = "new-window";
+    pub const SETTINGS: &str = "settings";
     pub const SEARCH: &str = "search";
     pub const RELOAD: &str = "reload";
     pub const SWITCH: &str = "switch";
@@ -92,6 +93,8 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<
         &[
             &PredefinedMenuItem::about(app, None, None)?,
             &item(app, id::UPDATE, t(Text::TrayUpdate), None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, id::SETTINGS, t(Text::Settings), Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,

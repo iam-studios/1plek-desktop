@@ -16,26 +16,54 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "app", "dmg", "appimage", "deb", "rpm"],
+    "targets": [
+      "nsis",
+      "app",
+      "dmg",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
     "category": "Productivity",
     "publisher": "IAM Studios B.V.",
-    "copyright": "© IAM Studios B.V.",
+    "copyright": "\u00a9 IAM Studios B.V.",
     "shortDescription": "1plek on your computer",
     "longDescription": "Your inbox, calendar, team and the rest of 1plek in an app of its own, with notifications and the number of things waiting for you in the tray.",
     "homepage": "https://1plek.com",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "macOS": { "minimumSystemVersion": "11.0" },
-    "windows": { "nsis": { "installMode": "currentUser" } },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "entitlements": "./Entitlements.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
     "createUpdaterArtifacts": true
   },
   "plugins": {
     "deep-link": {
-      "desktop": { "schemes": ["oneplek"] }
+      "desktop": {
+        "schemes": [
+          "oneplek"
+        ]
+      }
     },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVGOEJDOEZGQ0I3NjgyN0QKUldSOWduYkwvOGlMWDNqVnhFa0RydnVHQ0ErMHJFOWxlTm9NNlN5elhJZU9zTUYzb1ltOEIvTEcK",
-      "endpoints": ["https://github.com/iam-studios/1plek-desktop/releases/latest/download/latest.json"],
-      "windows": { "installMode": "passive" }
+      "endpoints": [
+        "https://github.com/iam-studios/1plek-desktop/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

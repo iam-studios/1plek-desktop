@@ -10,6 +10,9 @@ fn main() {
             "current_workspace",
             "set_autostart",
             "set_shortcuts",
+            "open_window",
+            "open_in_main",
+            "close_window",
             "browser_login",
         ])),
     )

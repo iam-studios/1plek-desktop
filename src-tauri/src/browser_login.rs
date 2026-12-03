@@ -38,8 +38,15 @@ pub fn challenge_for(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
+/// An email address worth passing on: one `@`, no spaces or control characters.
+fn plausible_email(s: &str) -> bool {
+    s.len() <= 254 && s.matches('@').count() == 1 && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// Start: keep what we need later and return the address for the browser.
-pub fn start(state: &BrowserLogin, workspace: &Url) -> Option<Url> {
+/// `hint` (the address typed in the app) and `google` (the button you chose)
+/// go along, so the browser doesn't ask for them again.
+pub fn start(state: &BrowserLogin, workspace: &Url, hint: Option<&str>, google: bool) -> Option<Url> {
     let host = workspace.host_str()?.to_string();
     let pending = Pending {
         host: host.clone(),
@@ -51,6 +58,12 @@ pub fn start(state: &BrowserLogin, workspace: &Url) -> Option<Url> {
     url.query_pairs_mut()
         .append_pair("challenge", &challenge_for(&pending.verifier))
         .append_pair("state", &pending.state);
+    if let Some(h) = hint.map(str::trim).filter(|h| plausible_email(h)) {
+        url.query_pairs_mut().append_pair("hint", h);
+    }
+    if google {
+        url.query_pairs_mut().append_pair("via", "google");
+    }
     *state.0.lock().ok()? = Some(pending);
     Some(url)
 }
@@ -92,7 +105,9 @@ mod tests {
     fn round_trip() {
         let s = BrowserLogin::default();
         let ws = Url::parse("https://iam.1plek.com/").unwrap();
-        let start_url = start(&s, &ws).unwrap();
+        let start_url = start(&s, &ws, Some("jan@x.nl"), true).unwrap();
+        assert!(start_url.query().unwrap().contains("hint=jan%40x.nl"));
+        assert!(start_url.query().unwrap().contains("via=google"));
         assert_eq!(start_url.path(), "/api/auth/desktop-login/start");
         let st = s.0.lock().unwrap().as_ref().unwrap().state.clone();
         let v = s.0.lock().unwrap().as_ref().unwrap().verifier.clone();
@@ -106,16 +121,19 @@ mod tests {
         let good = Url::parse(&format!("oneplek://iam.1plek.com/desktop-callback?code=c&state={st}")).unwrap();
         assert!(finish(&s, &good).is_none());
 
-        start(&s, &ws).unwrap();
+        start(&s, &ws, None, false).unwrap();
         let st = s.0.lock().unwrap().as_ref().unwrap().state.clone();
         let other_host = Url::parse(&format!("oneplek://evil.1plek.com/desktop-callback?code=c&state={st}")).unwrap();
         assert!(finish(&s, &other_host).is_none());
 
-        start(&s, &ws).unwrap();
+        start(&s, &ws, None, false).unwrap();
         let st = s.0.lock().unwrap().as_ref().unwrap().state.clone();
         let good = Url::parse(&format!("oneplek://iam.1plek.com/desktop-callback?code=c&state={st}")).unwrap();
         let redeem = finish(&s, &good).unwrap();
         assert_eq!(redeem.host_str(), Some("iam.1plek.com"));
         assert!(redeem.query().unwrap().contains("verifier="));
+
+        // Only a plausible address goes along.
+        assert!(!start(&s, &ws, Some("geen adres"), false).unwrap().query().unwrap().contains("hint"));
     }
 }

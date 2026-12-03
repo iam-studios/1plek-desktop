@@ -303,9 +303,15 @@ fn current_workspace(state: State<Workspace>) -> Option<String> {
 /// Sign in through the regular browser: opens the sign-in page there and waits
 /// for the `oneplek://` link back (see browser_login.rs).
 #[tauri::command]
-fn browser_login(app: AppHandle, login: State<BrowserLogin>) -> Result<(), String> {
+fn browser_login(
+    app: AppHandle,
+    login: State<BrowserLogin>,
+    hint: Option<String>,
+    google: Option<bool>,
+) -> Result<(), String> {
     let ws = current(&app).ok_or(t(Text::ChooseWorkspaceFirst))?;
-    let url = browser_login::start(&login, &ws).ok_or(t(Text::CouldNotStartLogin))?;
+    let url = browser_login::start(&login, &ws, hint.as_deref(), google.unwrap_or(false))
+        .ok_or(t(Text::CouldNotStartLogin))?;
     app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())
 }
 

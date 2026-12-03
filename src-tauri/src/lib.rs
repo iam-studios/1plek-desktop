@@ -38,6 +38,11 @@ struct Workspace(Mutex<Option<Url>>);
 #[derive(Default)]
 struct ShortcutState(Mutex<Shortcuts>);
 
+/// Domains of windows inside a 1plek page (an order chat or brand admin on
+/// the brand's own domain), announced by the page right before it loads one.
+#[derive(Default)]
+struct FrameOrigins(Mutex<Vec<String>>);
+
 static WINDOW_SEQ: AtomicU32 = AtomicU32::new(1);
 
 fn current<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
@@ -57,7 +62,14 @@ fn keep_or_open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
         .0
         .lock()
         .map(|s| shortcuts::is_brand_origin(url, &s.origins))
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || app
+            .state::<FrameOrigins>()
+            .0
+            .lock()
+            .map(|o| shortcuts::is_brand_origin(url, &o))
+            .unwrap_or(false)
+        || shortcuts::is_video_player(url);
     if brand {
         return true;
     }
@@ -290,11 +302,26 @@ fn notify(app: AppHandle, title: String, body: Option<String>) -> Result<(), Str
 
 /// Choose the workspace (from the start screen or "Switch workspace").
 #[tauri::command]
-fn choose_workspace(app: AppHandle, state: State<Workspace>, address: String) -> Result<String, String> {
+fn choose_workspace(
+    app: AppHandle,
+    state: State<Workspace>,
+    address: String,
+    email: Option<String>,
+) -> Result<String, String> {
     let url = workspace::normalize(&address).ok_or(t(Text::InvalidAddress))?;
     workspace::save(&app, Some(&url))?;
     *state.0.lock().map_err(|_| "locked")? = Some(url.clone());
-    navigate_main(&app, url.clone());
+    // From the start screen with an e-mail address: straight to signing in,
+    // with the address already filled in.
+    let target = match email.as_deref().filter(|e| workspace::plausible_email(e)) {
+        Some(e) => {
+            let mut login = url.join("/login").unwrap_or_else(|_| url.clone());
+            login.query_pairs_mut().append_pair("email", e.trim());
+            login
+        }
+        None => url.clone(),
+    };
+    navigate_main(&app, target);
     Ok(url.to_string())
 }
 
@@ -321,7 +348,9 @@ fn browser_login(
 /// A page asks for its settings as a window of their own (account, company
 /// settings). `key` keeps one window per kind; the path stays in the workspace.
 #[tauri::command]
-fn open_window(app: AppHandle, path: String, key: String) -> Result<(), String> {
+// async: on Windows, building a window inside a synchronous command
+// deadlocks (the new window stays white and won't close).
+async fn open_window(app: AppHandle, path: String, key: String) -> Result<(), String> {
     let key_ok = !key.is_empty() && key.len() <= 30 && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
     if !key_ok || !shortcuts::safe_path(&path) {
         return Err("invalid".into());
@@ -371,6 +400,15 @@ fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcu
         *s = cleaned.clone();
     }
     menus::refresh(&app, &cleaned);
+}
+
+/// A page is about to load a window on another domain inside itself (an
+/// order chat, a brand's admin). Works for any company with its own app,
+/// without a list in the app. Only plain https origins; at most a few dozen.
+#[tauri::command]
+fn allow_frame(state: State<FrameOrigins>, origin: String) -> Result<(), String> {
+    let mut list = state.0.lock().map_err(|_| "locked")?;
+    shortcuts::add_origin(&mut list, &origin).then_some(()).ok_or_else(|| "invalid".into())
 }
 
 #[tauri::command]
@@ -467,6 +505,7 @@ pub fn run() {
         .manage(Workspace::default())
         .manage(BrowserLogin::default())
         .manage(ShortcutState::default())
+        .manage(FrameOrigins::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
             set_unread,
@@ -478,7 +517,8 @@ pub fn run() {
             open_window,
             open_in_main,
             close_window,
-            browser_login
+            browser_login,
+            allow_frame
         ])
         .setup(|app| {
             let handle = app.handle().clone();

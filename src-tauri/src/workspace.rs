@@ -33,6 +33,12 @@ pub fn normalize(input: &str) -> Option<Url> {
     Url::parse(&format!("https://{host}{port}/")).ok()
 }
 
+/// Looks like an e-mail address (the server checks it properly).
+pub fn plausible_email(e: &str) -> bool {
+    let e = e.trim();
+    e.len() <= 254 && !e.chars().any(|c| c.is_control() || c.is_whitespace()) && e.split('@').count() == 2 && e.contains('.')
+}
+
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
     let raw = fs::read_to_string(file(app)?).ok()?;
     normalize(&raw)

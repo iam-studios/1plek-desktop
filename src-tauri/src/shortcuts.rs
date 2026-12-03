@@ -103,6 +103,26 @@ fn clean_origins(list: Vec<String>) -> Vec<String> {
     out
 }
 
+/// Add one origin announced by the page (see `allow_frame`). False if it isn't
+/// a plain https origin. The oldest falls off past `MAX_FRAME_ORIGINS`.
+pub const MAX_FRAME_ORIGINS: usize = 40;
+pub fn add_origin(list: &mut Vec<String>, raw: &str) -> bool {
+    let Some(origin) = clean_origins(vec![raw.to_string()]).pop() else { return false };
+    if !list.contains(&origin) {
+        list.push(origin);
+        if list.len() > MAX_FRAME_ORIGINS {
+            list.remove(0);
+        }
+    }
+    true
+}
+
+/// Video players a wiki page may embed (same list as the page itself).
+pub fn is_video_player(url: &Url) -> bool {
+    url.scheme() == "https"
+        && matches!(url.host_str(), Some("www.youtube-nocookie.com" | "player.vimeo.com" | "www.loom.com"))
+}
+
 /// Does this address belong to one of the embedded brand domains?
 pub fn is_brand_origin(url: &Url, origins: &[String]) -> bool {
     url.scheme() == "https" && origins.iter().any(|o| *o == url.origin().ascii_serialization())
@@ -209,6 +229,22 @@ mod tests {
         assert!(is_brand_origin(&u("https://14voices.com/admin/order-chat/venster?c=1"), &s.origins));
         assert!(!is_brand_origin(&u("https://evil14voices.com/"), &s.origins));
         assert!(!is_brand_origin(&u("http://14voices.com/"), &s.origins));
+    }
+
+    #[test]
+    fn page_can_announce_frame_origins() {
+        let mut list = Vec::new();
+        assert!(add_origin(&mut list, "https://14voices.com/admin/order-chat?c=1"));
+        assert!(add_origin(&mut list, "https://14voices.com"));
+        assert!(!add_origin(&mut list, "http://plain.nl"));
+        assert!(!add_origin(&mut list, "javascript:alert(1)"));
+        assert_eq!(list, vec!["https://14voices.com".to_string()]);
+        for i in 0..50 {
+            add_origin(&mut list, &format!("https://a{i}.nl"));
+        }
+        assert_eq!(list.len(), MAX_FRAME_ORIGINS);
+        assert!(is_video_player(&Url::parse("https://player.vimeo.com/video/1").unwrap()));
+        assert!(!is_video_player(&Url::parse("https://vimeo.com/1").unwrap()));
     }
 
     #[test]

@@ -9,6 +9,7 @@ fn main() {
             "choose_workspace",
             "current_workspace",
             "set_autostart",
+            "browser_login",
         ])),
     )
     .expect("tauri-build");

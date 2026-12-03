@@ -6,5 +6,5 @@
   "remote": {
     "urls": ["https://1plek.com", "https://*.1plek.com", "https://*.mini.1plek.com"]
   },
-  "permissions": ["allow-desktop-info", "allow-set-unread", "allow-notify", "allow-set-autostart"]
+  "permissions": ["allow-desktop-info", "allow-set-unread", "allow-notify", "allow-set-autostart", "allow-browser-login"]
 }

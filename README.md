@@ -3,7 +3,7 @@
 De desktop-app van [1plek](https://1plek.com). Hij opent je werkruimte (dezelfde
 1plek als in de browser) in een eigen venster, en voegt toe wat een browser niet
 kan: een icoon in de systeembalk met wat op je wacht, meldingen van het systeem,
-`1plek://`-links, starten bij inloggen en automatische updates.
+`oneplek://`-links, starten bij inloggen en automatische updates.
 
 Deze repo is alleen het omhulsel. 1plek zelf draait op de server; hier staat
 geen code van de app en geen geheim.

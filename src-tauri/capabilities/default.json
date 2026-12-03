@@ -3,5 +3,5 @@
   "identifier": "start-screen",
   "description": "Het startscherm in de app zelf: een werkruimte kiezen.",
   "windows": ["main"],
-  "permissions": ["allow-choose-workspace", "allow-current-workspace", "allow-desktop-info"]
+  "permissions": ["allow-choose-workspace", "allow-current-workspace", "allow-desktop-info", "allow-browser-login"]
 }

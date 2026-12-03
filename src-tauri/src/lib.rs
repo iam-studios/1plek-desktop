@@ -1,6 +1,6 @@
 //! 1plek als desktop-app: een venster dat je werkruimte laadt (dezelfde app als
 //! in de browser), plus wat een browser niet kan: een icoon in de systeembalk
-//! met het aantal dat op je wacht, meldingen van het systeem, `1plek://`-links,
+//! met het aantal dat op je wacht, meldingen van het systeem, `oneplek://`-links,
 //! starten bij inloggen en automatische updates.
 //!
 //! De 1plek-code zelf staat hier niet in: de app laadt de werkruimte van de
@@ -18,7 +18,10 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+mod browser_login;
 mod workspace;
+
+use browser_login::BrowserLogin;
 
 const MAIN: &str = "main";
 const TRAY: &str = "tray";
@@ -95,9 +98,18 @@ fn navigate_main<R: Runtime>(app: &AppHandle<R>, url: Url) {
     show_main(app);
 }
 
-/// `1plek://iam.1plek.com/inbox?conversation=12` → https://iam.1plek.com/inbox?conversation=12.
-/// `1plek://open?url=…` mag ook. Alleen adressen van 1plek; de rest negeren we.
+/// `oneplek://iam.1plek.com/inbox?conversation=12` → https://iam.1plek.com/inbox?conversation=12.
+/// `oneplek://open?url=…` mag ook. Alleen adressen van 1plek; de rest negeren we.
 fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, raw: &Url) {
+    // Terug van inloggen in de browser.
+    if raw.path() == "/desktop-callback" {
+        if let Some(redeem) = browser_login::finish(&app.state::<BrowserLogin>(), raw) {
+            navigate_main(app, redeem);
+        } else {
+            show_main(app);
+        }
+        return;
+    }
     let target = if raw.host_str() == Some("open") {
         raw.query_pairs()
             .find(|(k, _)| k == "url")
@@ -167,6 +179,15 @@ fn choose_workspace(app: AppHandle, state: State<Workspace>, address: String) ->
 #[tauri::command]
 fn current_workspace(state: State<Workspace>) -> Option<String> {
     state.0.lock().ok().and_then(|w| w.as_ref().map(|u| u.to_string()))
+}
+
+/// Inloggen via je gewone browser: opent de inlogpagina daar en wacht op de
+/// `oneplek://`-link terug (zie browser_login.rs).
+#[tauri::command]
+fn browser_login(app: AppHandle, login: State<BrowserLogin>) -> Result<(), String> {
+    let ws = current(&app).ok_or("Kies eerst een werkruimte.")?;
+    let url = browser_login::start(&login, &ws).ok_or("Kon niet beginnen.")?;
+    app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -279,7 +300,7 @@ fn check_updates<R: Runtime>(app: AppHandle<R>, from_menu: bool) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // Eén keer open: een tweede start (of een 1plek://-link) gaat naar het
+        // Eén keer open: een tweede start (of een oneplek://-link) gaat naar het
         // venster dat er al is.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_deep_link::init())
@@ -293,13 +314,15 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .manage(Workspace::default())
+        .manage(BrowserLogin::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
             set_unread,
             notify,
             choose_workspace,
             current_workspace,
-            set_autostart
+            set_autostart,
+            browser_login
         ])
         .setup(|app| {
             let handle = app.handle().clone();

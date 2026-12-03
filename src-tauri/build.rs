@@ -1,6 +1,6 @@
 fn main() {
-    // De eigen commando's staan in een manifest, zodat de rechten in
-    // capabilities/ ze per stuk moeten toestaan (niets mag zomaar).
+    // The app's own commands are listed in a manifest, so the permissions in
+    // capabilities/ have to allow each one explicitly (nothing is allowed by default).
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "desktop_info",

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -33,19 +33,41 @@
 <body>
 <main>
   <img class="logo" src="logo.svg" alt="" />
-  <h1>Welkom bij 1plek</h1>
-  <p>Vul het adres van je werkruimte in. Je vindt het in de adresbalk als je 1plek in de browser gebruikt.</p>
+  <h1 data-t="title">Welcome to 1plek</h1>
+  <p data-t="intro">Enter the address of your workspace. You'll find it in the address bar when you use 1plek in the browser.</p>
   <form id="f" autocomplete="off">
-    <label for="address">Adres van je werkruimte</label>
-    <input id="address" name="address" type="text" inputmode="url" placeholder="jouwbedrijf.1plek.com" autofocus spellcheck="false" autocapitalize="off" />
+    <label for="address" data-t="label">Workspace address</label>
+    <input id="address" name="address" type="text" inputmode="url" placeholder="yourcompany.1plek.com" autofocus spellcheck="false" autocapitalize="off" />
     <div class="error" id="err" role="alert"></div>
-    <button id="go" type="submit">Openen</button>
+    <button id="go" type="submit" data-t="open">Open</button>
   </form>
   <div class="quick">
-    <a data-address="mijn.1plek.com">Alleen persoonlijk (mijn.1plek.com)</a>
+    <a data-address="mijn.1plek.com" data-t="personal">Personal only (mijn.1plek.com)</a>
   </div>
 </main>
 <script>
+  // English by default; Dutch when the computer is set to Dutch.
+  const NL = (navigator.language || '').toLowerCase().startsWith('nl');
+  const TEXT = NL ? {
+    title: 'Welkom bij 1plek',
+    intro: 'Vul het adres van je werkruimte in. Je vindt het in de adresbalk als je 1plek in de browser gebruikt.',
+    label: 'Adres van je werkruimte',
+    open: 'Openen',
+    personal: 'Alleen persoonlijk (mijn.1plek.com)',
+    placeholder: 'jouwbedrijf.1plek.com',
+    empty: 'Vul een adres in.',
+    appOnly: 'Dit scherm werkt alleen in de app.',
+    failed: 'Dat adres werkt niet.',
+  } : {
+    empty: 'Enter an address.',
+    appOnly: 'This screen only works in the app.',
+    failed: "That address doesn't work.",
+  };
+  if (NL) {
+    document.documentElement.lang = 'nl';
+    document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = TEXT[el.dataset.t]; });
+    document.getElementById('address').placeholder = TEXT.placeholder;
+  }
   const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
   const form = document.getElementById('f');
   const input = document.getElementById('address');
@@ -53,11 +75,11 @@
   const go = document.getElementById('go');
   async function open(address) {
     err.textContent = '';
-    if (!address.trim()) { err.textContent = 'Vul een adres in.'; return; }
-    if (!invoke) { err.textContent = 'Dit scherm werkt alleen in de app.'; return; }
+    if (!address.trim()) { err.textContent = TEXT.empty; return; }
+    if (!invoke) { err.textContent = TEXT.appOnly; return; }
     go.disabled = true;
     try { await invoke('choose_workspace', { address }); }
-    catch (e) { err.textContent = String(e || 'Dat adres werkt niet.'); go.disabled = false; }
+    catch (e) { err.textContent = String(e || TEXT.failed); go.disabled = false; }
   }
   form.addEventListener('submit', (e) => { e.preventDefault(); open(input.value); });
   document.querySelectorAll('[data-address]').forEach((a) => a.addEventListener('click', () => open(a.dataset.address)));

@@ -1,0 +1,98 @@
+//! The app's own text (tray menu, notifications, errors) in Dutch or English,
+//! following the language of the computer. Everything else the user sees is
+//! the 1plek web app itself, which picks its own language.
+
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Nl,
+    En,
+}
+
+/// Dutch when the system's preferred language is Dutch, English otherwise.
+pub fn lang_from_locale(locale: Option<&str>) -> Lang {
+    match locale {
+        Some(l) if l.to_ascii_lowercase().starts_with("nl") => Lang::Nl,
+        _ => Lang::En,
+    }
+}
+
+pub fn lang() -> Lang {
+    static LANG: OnceLock<Lang> = OnceLock::new();
+    *LANG.get_or_init(|| lang_from_locale(sys_locale::get_locale().as_deref()))
+}
+
+pub enum Text {
+    TrayOpen,
+    TraySwitch,
+    TrayAutostart,
+    TrayUpdate,
+    TrayQuit,
+    InvalidAddress,
+    ChooseWorkspaceFirst,
+    CouldNotStartLogin,
+    UpdateReadyTitle,
+    UpToDateTitle,
+    UpToDateBody,
+}
+
+pub fn t(text: Text) -> &'static str {
+    use Lang::*;
+    use Text::*;
+    match (text, lang()) {
+        (TrayOpen, Nl) => "1plek openen",
+        (TrayOpen, En) => "Open 1plek",
+        (TraySwitch, Nl) => "Werkruimte wisselen…",
+        (TraySwitch, En) => "Switch workspace…",
+        (TrayAutostart, Nl) => "Starten bij inloggen",
+        (TrayAutostart, En) => "Open at login",
+        (TrayUpdate, Nl) => "Zoeken naar updates",
+        (TrayUpdate, En) => "Check for updates",
+        (TrayQuit, Nl) => "1plek afsluiten",
+        (TrayQuit, En) => "Quit 1plek",
+        (InvalidAddress, Nl) => "Dit is geen geldig adres.",
+        (InvalidAddress, En) => "That isn't a valid address.",
+        (ChooseWorkspaceFirst, Nl) => "Kies eerst een werkruimte.",
+        (ChooseWorkspaceFirst, En) => "Choose a workspace first.",
+        (CouldNotStartLogin, Nl) => "Inloggen kon niet beginnen.",
+        (CouldNotStartLogin, En) => "Couldn't start signing in.",
+        (UpdateReadyTitle, Nl) => "Nieuwe versie van 1plek",
+        (UpdateReadyTitle, En) => "New version of 1plek",
+        (UpToDateTitle, Nl) => "1plek is bijgewerkt",
+        (UpToDateTitle, En) => "1plek is up to date",
+        (UpToDateBody, Nl) => "Je hebt de nieuwste versie.",
+        (UpToDateBody, En) => "You have the latest version.",
+    }
+}
+
+/// Tray tooltip with the number of things waiting.
+pub fn waiting(count: u32) -> String {
+    match lang() {
+        Lang::Nl => format!("1plek · {count} wacht op je"),
+        Lang::En => format!("1plek · {count} waiting for you"),
+    }
+}
+
+/// Body of the "new version installed" notification.
+pub fn update_ready(version: &str) -> String {
+    match lang() {
+        Lang::Nl => format!("Versie {version} staat klaar en wordt actief als je 1plek opnieuw start."),
+        Lang::En => format!("Version {version} is ready and takes effect the next time you open 1plek."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_dutch_only_for_dutch() {
+        assert_eq!(lang_from_locale(Some("nl-NL")), Lang::Nl);
+        assert_eq!(lang_from_locale(Some("nl_BE")), Lang::Nl);
+        assert_eq!(lang_from_locale(Some("NL")), Lang::Nl);
+        assert_eq!(lang_from_locale(Some("en-GB")), Lang::En);
+        assert_eq!(lang_from_locale(Some("de-DE")), Lang::En);
+        assert_eq!(lang_from_locale(None), Lang::En);
+    }
+}

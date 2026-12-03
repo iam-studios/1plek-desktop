@@ -1,32 +1,41 @@
-# 1plek voor Mac, Windows en Linux
+# 1plek for Mac, Windows and Linux
 
-De desktop-app van [1plek](https://1plek.com). Hij opent je werkruimte (dezelfde
-1plek als in de browser) in een eigen venster, en voegt toe wat een browser niet
-kan: een icoon in de systeembalk met wat op je wacht, meldingen van het systeem,
-`oneplek://`-links, starten bij inloggen en automatische updates.
+The desktop app of [1plek](https://1plek.com). It opens your workspace (the same
+1plek as in the browser) in a window of its own, and adds what a browser can't:
+a tray icon with what's waiting for you, system notifications, `oneplek://`
+links, opening at login and automatic updates.
 
-Deze repo is alleen het omhulsel. 1plek zelf draait op de server; hier staat
-geen code van de app en geen geheim.
+This repo is only the shell. 1plek itself runs on the server; there is no
+1plek application code and no secret in here.
 
-**Downloaden:** [1plek.com/download](https://1plek.com/download)
+**Download:** [1plek.com/download](https://1plek.com/download)
 
-## Ontwikkelen
+## Development
 
 ```bash
 pnpm install
-pnpm dev        # start de app
+pnpm dev        # start the app
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Een nieuwe versie: `git tag v0.2.0 && git push origin v0.2.0`. GitHub bouwt dan
-voor alle drie de systemen en zet een release klaar waar de apps hun update
-uit halen.
+New version: `git tag v0.3.0 && git push origin v0.3.0`. GitHub then builds for
+all three systems and publishes a release that installed apps update from.
 
-## Wat een pagina van 1plek in de app mag
+## Language
 
-Alleen wat in `src-tauri/capabilities/workspace.json` staat: zeggen dat hij in
-de app draait (`desktop_info`), het aantal dat op je wacht doorgeven
-(`set_unread`), een melding tonen (`notify`) en starten bij inloggen aan- of
-uitzetten (`set_autostart`). Links buiten 1plek openen in je gewone browser.
+The app's own text (start screen, tray menu, notifications) is Dutch when the
+computer is set to Dutch, English otherwise (`src-tauri/src/i18n.rs` and
+`dist/index.html`). The workspace itself follows the language you chose in 1plek.
 
-© IAM Studios B.V. · MIT-licentie
+## What a 1plek page may do in the app
+
+Only what `src-tauri/capabilities/workspace.json` allows: tell that it runs in
+the app (`desktop_info`), pass on the number of things waiting (`set_unread`),
+show a notification (`notify`), turn opening at login on or off
+(`set_autostart`) and start signing in through the browser (`browser_login`).
+Links outside 1plek open in your regular browser.
+
+## Signing
+
+The Mac build is signed and notarized once the `APPLE_*` secrets are set;
+`scripts/apple-signing-setup.sh` stores them from a Developer ID certificate.

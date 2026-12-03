@@ -1,11 +1,11 @@
-# Bouwt 1plek voor Mac (één universele app), Windows en Linux.
-# Een release maak je met een tag:
+# Builds 1plek for Mac (one universal app), Windows and Linux.
+# Make a release with a tag:
 #   git tag v0.1.0 && git push origin v0.1.0
-# Met de hand (Actions > desktop > Run workflow) bouwt hij alleen, zonder release.
+# Run by hand (Actions > desktop > Run workflow) it only builds, without a release.
 #
-# Ondertekenen: de updatebestanden altijd (TAURI_SIGNING_PRIVATE_KEY). De Mac-app
-# wordt ondertekend en genotariseerd zodra de APPLE_*-geheimen er staan; zonder
-# die geheimen bouwt hij gewoon, alleen niet ondertekend.
+# Signing: the update files always (TAURI_SIGNING_PRIVATE_KEY). The Mac app is
+# signed and notarized once the APPLE_* secrets exist; without them it still
+# builds, just unsigned.
 name: desktop
 
 on:
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Linux-bibliotheken
+      - name: Linux libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -49,11 +49,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      - name: Testen
+      - name: Test
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      # De versie komt uit de tag (v0.2.0 wordt 0.2.0), zodat de updater kan vergelijken.
-      - name: App bouwen
+      # The version comes from the tag (v0.2.0 becomes 0.2.0), so the updater can compare.
+      - name: Build app
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -65,7 +65,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # Lege Apple-geheimen niet doorgeven: dan probeert Tauri te ondertekenen en faalt hij.
+          # Don't pass empty Apple secrets: Tauri would try to sign and fail.
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             [ -z "${!v}" ] && unset "$v"
           done
@@ -92,9 +92,9 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
           if-no-files-found: error
 
-  # Bij een tag: alles in één release. latest.json is waar de geïnstalleerde
-  # apps kijken of er iets nieuws is; 1plek.com/download haalt de bestanden
-  # uit de nieuwste release.
+  # On a tag: everything in one release. latest.json is where installed apps
+  # check for something new; 1plek.com/download links to the files of the
+  # latest release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
@@ -106,7 +106,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Vaste namen voor de downloadknoppen
+      - name: Fixed names for the download buttons
         run: |
           set -e
           cd dist
@@ -121,7 +121,7 @@ jobs:
           find . -type f -name '*.app.tar.gz.sig' -exec mv {} ./1plek-mac.app.tar.gz.sig \;
           find . -mindepth 1 -type d -empty -delete
           ls -la
-      - name: Release maken
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -142,4 +142,4 @@ jobs:
           cat dist/latest.json
           pre=""
           case "$version" in *-*) pre="--prerelease" ;; esac
-          gh release create "$TAG" dist/* --repo "${{ github.repository }}" --title "1plek ${version}" --notes "1plek voor Mac, Windows en Linux." $pre
+          gh release create "$TAG" dist/* --repo "${{ github.repository }}" --title "1plek ${version}" --notes "1plek for Mac, Windows and Linux." $pre

@@ -1,5 +1,5 @@
-//! Welke werkruimte de app opent (bv. https://iam.1plek.com), bewaard in de map
-//! van de app. Alleen een https-adres; de server bepaalt wie er binnenkomt.
+//! Which workspace the app opens (e.g. https://iam.1plek.com), stored in the
+//! app's data folder. Only an https address; the server decides who gets in.
 
 use std::fs;
 use std::path::PathBuf;
@@ -13,8 +13,8 @@ fn file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     Some(dir.join("workspace"))
 }
 
-/// Een invoer als "iam.1plek.com" of "https://iam.1plek.com/inbox" wordt de
-/// origin "https://iam.1plek.com". Alles wat geen gewone https-host is: None.
+/// Input like "iam.1plek.com" or "https://iam.1plek.com/inbox" becomes the
+/// origin "https://iam.1plek.com". Anything that isn't a plain https host: None.
 pub fn normalize(input: &str) -> Option<Url> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -39,7 +39,7 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
 }
 
 pub fn save<R: Runtime>(app: &AppHandle<R>, url: Option<&Url>) -> Result<(), String> {
-    let path = file(app).ok_or("geen map voor de app")?;
+    let path = file(app).ok_or("no data folder for the app")?;
     match url {
         Some(u) => fs::write(&path, u.as_str()).map_err(|e| e.to_string()),
         None => {
@@ -49,8 +49,8 @@ pub fn save<R: Runtime>(app: &AppHandle<R>, url: Option<&Url>) -> Result<(), Str
     }
 }
 
-/// Hoort dit adres bij 1plek (de gekozen werkruimte of een host onder
-/// 1plek.com)? Dan blijft het in de app; anders gaat het naar de browser.
+/// Does this address belong to 1plek (the chosen workspace or a host under
+/// 1plek.com)? Then it stays in the app; otherwise it goes to the browser.
 pub fn is_ours(url: &Url, workspace: Option<&Url>) -> bool {
     match url.scheme() {
         "tauri" | "about" | "data" | "blob" => return true,

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "workspace",
-  "description": "Wat een pagina van 1plek in de app mag: zeggen dat hij in de app draait, het aantal dat op je wacht doorgeven en een melding tonen. Niets anders: geen bestanden, geen vensters sturen, geen werkruimte wisselen.",
+  "description": "What a 1plek page may do inside the app: tell that it runs in the app, pass on the number of things waiting, show a notification, toggle opening at login and start browser sign-in. Nothing else: no files, no window control, no switching workspaces.",
   "windows": ["main", "w*"],
   "remote": {
     "urls": ["https://1plek.com", "https://*.1plek.com", "https://*.mini.1plek.com"]

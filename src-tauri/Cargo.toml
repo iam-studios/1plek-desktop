@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/iam-studios/1plek-desktop"
-description = "1plek als desktop-app"
+description = "1plek as a desktop app"
 
 [lib]
 name = "oneplek_desktop_lib"
@@ -29,6 +29,7 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-autostart = "2"
+sys-locale = "0.3"
 
 [profile.release]
 codegen-units = 1

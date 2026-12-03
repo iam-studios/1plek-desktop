@@ -1,10 +1,11 @@
-//! Inloggen via je gewone browser (Google weigert inloggen in een app-venster).
+//! Signing in through the regular browser (Google refuses sign-in inside an
+//! app window).
 //!
-//! Zoals OAuth met PKCE: de app bedenkt een geheim (verifier) en stuurt alleen
-//! de hash mee naar de browser. Na het inloggen opent de browser
-//! `oneplek://<host>/desktop-callback?code=…&state=…`; alleen deze app kent de
-//! verifier en kan de code bij de server inwisselen. De server-kant staat in
-//! de 1plek-repo: src/lib/auth/desktop-login-rules.ts.
+//! Like OAuth with PKCE: the app makes up a secret (verifier) and only sends
+//! its hash to the browser. After signing in, the browser opens
+//! `oneplek://<host>/desktop-callback?code=…&state=…`; only this app knows the
+//! verifier and can exchange the code with the server. The server side lives
+//! in the 1plek repo: src/lib/auth/desktop-login-rules.ts.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -37,7 +38,7 @@ pub fn challenge_for(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// Begin: bewaar wat we straks nodig hebben en geef het adres voor de browser.
+/// Start: keep what we need later and return the address for the browser.
 pub fn start(state: &BrowserLogin, workspace: &Url) -> Option<Url> {
     let host = workspace.host_str()?.to_string();
     let pending = Pending {
@@ -54,8 +55,8 @@ pub fn start(state: &BrowserLogin, workspace: &Url) -> Option<Url> {
     Some(url)
 }
 
-/// De `oneplek://…/desktop-callback`-link: klopt hij bij wat we begonnen, dan het
-/// adres waar het venster de code inwisselt. Eenmalig: daarna is het weg.
+/// The `oneplek://…/desktop-callback` link: if it matches what we started,
+/// return the address where the window exchanges the code. One use only.
 pub fn finish(state: &BrowserLogin, link: &Url) -> Option<Url> {
     if link.path() != "/desktop-callback" {
         return None;
@@ -101,7 +102,7 @@ mod tests {
 
         let bad = Url::parse(&format!("oneplek://iam.1plek.com/desktop-callback?code=c&state=x{st}")).unwrap();
         assert!(finish(&s, &bad).is_none());
-        // Een mislukte poging gooit het weg: opnieuw beginnen.
+        // A failed attempt discards it: start over.
         let good = Url::parse(&format!("oneplek://iam.1plek.com/desktop-callback?code=c&state={st}")).unwrap();
         assert!(finish(&s, &good).is_none());
 

@@ -223,7 +223,11 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         id::OPEN => show_main(app),
         id::NEW_MESSAGE => open_path_in_window(app, "/admin/compose?popup=1", Some((900.0, 760.0))),
         id::NEW_WINDOW => open_path_in_window(app, "/", None),
-        id::SETTINGS => open_keyed_window(app, "account", "/admin/account/window"),
+        // Your account, over the page in the main window (as on the web).
+        id::SETTINGS => {
+            show_main(app);
+            let _ = app.emit_to(MAIN, "desktop://account", ());
+        }
         id::SEARCH => menus::search(app),
         id::RELOAD => menus::reload_focused(app),
         id::SWITCH => {

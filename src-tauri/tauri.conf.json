@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "1plek",
+  "mainBinaryName": "1plek",
+  "version": "0.1.0",
+  "identifier": "com.1plek.desktop",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "app", "dmg", "appimage", "deb", "rpm"],
+    "category": "Productivity",
+    "publisher": "IAM Studios B.V.",
+    "copyright": "© IAM Studios B.V.",
+    "shortDescription": "1plek op je computer",
+    "longDescription": "Je inbox, agenda, team en de rest van 1plek in een eigen app, met meldingen en het aantal dat op je wacht in de systeembalk.",
+    "homepage": "https://1plek.com",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "11.0" },
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["1plek"] }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVGOEJDOEZGQ0I3NjgyN0QKUldSOWduYkwvOGlMWDNqVnhFa0RydnVHQ0ErMHJFOWxlTm9NNlN5elhJZU9zTUYzb1ltOEIvTEcK",
+      "endpoints": ["https://github.com/iam-studios/1plek-desktop/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

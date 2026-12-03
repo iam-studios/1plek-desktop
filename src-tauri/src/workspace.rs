@@ -1,0 +1,98 @@
+//! Welke werkruimte de app opent (bv. https://iam.1plek.com), bewaard in de map
+//! van de app. Alleen een https-adres; de server bepaalt wie er binnenkomt.
+
+use std::fs;
+use std::path::PathBuf;
+
+use tauri::{AppHandle, Manager, Runtime};
+use url::Url;
+
+fn file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    let dir = app.path().app_data_dir().ok()?;
+    fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("workspace"))
+}
+
+/// Een invoer als "iam.1plek.com" of "https://iam.1plek.com/inbox" wordt de
+/// origin "https://iam.1plek.com". Alles wat geen gewone https-host is: None.
+pub fn normalize(input: &str) -> Option<Url> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let with_scheme = if trimmed.contains("://") { trimmed.to_string() } else { format!("https://{trimmed}") };
+    let url = Url::parse(&with_scheme).ok()?;
+    if url.scheme() != "https" || url.username() != "" || url.password().is_some() {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    if !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
+        return None;
+    }
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Url::parse(&format!("https://{host}{port}/")).ok()
+}
+
+pub fn load<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
+    let raw = fs::read_to_string(file(app)?).ok()?;
+    normalize(&raw)
+}
+
+pub fn save<R: Runtime>(app: &AppHandle<R>, url: Option<&Url>) -> Result<(), String> {
+    let path = file(app).ok_or("geen map voor de app")?;
+    match url {
+        Some(u) => fs::write(&path, u.as_str()).map_err(|e| e.to_string()),
+        None => {
+            let _ = fs::remove_file(&path);
+            Ok(())
+        }
+    }
+}
+
+/// Hoort dit adres bij 1plek (de gekozen werkruimte of een host onder
+/// 1plek.com)? Dan blijft het in de app; anders gaat het naar de browser.
+pub fn is_ours(url: &Url, workspace: Option<&Url>) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "data" | "blob" => return true,
+        "http" if cfg!(debug_assertions) => {}
+        "https" => {}
+        _ => return false,
+    }
+    let Some(host) = url.host_str() else { return false };
+    let host = host.to_ascii_lowercase();
+    if host == "1plek.com" || host.ends_with(".1plek.com") {
+        return true;
+    }
+    if host == "tauri.localhost" {
+        return true;
+    }
+    workspace.and_then(|w| w.host_str()).is_some_and(|w| w.eq_ignore_ascii_case(&host))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_inputs() {
+        assert_eq!(normalize("iam.1plek.com").unwrap().as_str(), "https://iam.1plek.com/");
+        assert_eq!(normalize(" https://IAM.1plek.com/inbox?x=1 ").unwrap().as_str(), "https://iam.1plek.com/");
+        assert!(normalize("http://iam.1plek.com").is_none());
+        assert!(normalize("https://user:pw@iam.1plek.com").is_none());
+        assert!(normalize("javascript:alert(1)").is_none());
+        assert!(normalize("localhost").is_none());
+        assert!(normalize("").is_none());
+    }
+
+    #[test]
+    fn knows_what_is_ours() {
+        let ws = normalize("werk.voorbeeld.nl");
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(is_ours(&u("https://iam.1plek.com/inbox"), None));
+        assert!(is_ours(&u("https://1plek.com/"), None));
+        assert!(is_ours(&u("https://werk.voorbeeld.nl/x"), ws.as_ref()));
+        assert!(!is_ours(&u("https://accounts.google.com/o/oauth2"), ws.as_ref()));
+        assert!(!is_ours(&u("https://evil1plek.com/"), None));
+        assert!(!is_ours(&u("mailto:a@b.nl"), None));
+    }
+}

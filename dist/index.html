@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>1plek</title>
+<style>
+  :root { --bg: #ffffff; --ink: #14181f; --muted: #6b7280; --line: rgba(20,24,31,.12); --soft: rgba(20,24,31,.04); --accent: #123053; --accent-ink: #ffffff; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15181d; --ink: #f2f3f5; --muted: #9aa1ab; --line: rgba(242,243,245,.14); --soft: rgba(242,243,245,.05); --accent: #f2f3f5; --accent-ink: #15181d; }
+    .logo { filter: invert(1) brightness(1.6); }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif; display: grid; place-items: center; -webkit-user-select: none; user-select: none; }
+  main { width: min(380px, calc(100% - 48px)); text-align: center; }
+  .logo { width: 64px; height: 64px; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; margin: 18px 0 6px; }
+  p { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
+  form { display: grid; gap: 10px; text-align: left; }
+  label { font-size: 13px; font-weight: 600; color: var(--muted); }
+  input { width: 100%; height: 44px; border-radius: 10px; border: 0; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: inherit; padding: 0 14px; outline: none; -webkit-user-select: text; user-select: text; }
+  input:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  button { height: 44px; border-radius: 10px; border: 0; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; margin-top: 6px; }
+  button:disabled { opacity: .6; cursor: default; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .error { color: #d14343; font-size: 13px; min-height: 1.2em; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 18px; }
+  .quick a { font-size: 12.5px; color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+  .quick a:hover { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="logo.svg" alt="" />
+  <h1>Welkom bij 1plek</h1>
+  <p>Vul het adres van je werkruimte in. Je vindt het in de adresbalk als je 1plek in de browser gebruikt.</p>
+  <form id="f" autocomplete="off">
+    <label for="address">Adres van je werkruimte</label>
+    <input id="address" name="address" type="text" inputmode="url" placeholder="jouwbedrijf.1plek.com" autofocus spellcheck="false" autocapitalize="off" />
+    <div class="error" id="err" role="alert"></div>
+    <button id="go" type="submit">Openen</button>
+  </form>
+  <div class="quick">
+    <a data-address="mijn.1plek.com">Alleen persoonlijk (mijn.1plek.com)</a>
+  </div>
+</main>
+<script>
+  const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+  const form = document.getElementById('f');
+  const input = document.getElementById('address');
+  const err = document.getElementById('err');
+  const go = document.getElementById('go');
+  async function open(address) {
+    err.textContent = '';
+    if (!address.trim()) { err.textContent = 'Vul een adres in.'; return; }
+    if (!invoke) { err.textContent = 'Dit scherm werkt alleen in de app.'; return; }
+    go.disabled = true;
+    try { await invoke('choose_workspace', { address }); }
+    catch (e) { err.textContent = String(e || 'Dat adres werkt niet.'); go.disabled = false; }
+  }
+  form.addEventListener('submit', (e) => { e.preventDefault(); open(input.value); });
+  document.querySelectorAll('[data-address]').forEach((a) => a.addEventListener('click', () => open(a.dataset.address)));
+</script>
+</body>
+</html>

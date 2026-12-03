@@ -1,0 +1,145 @@
+# Bouwt 1plek voor Mac (één universele app), Windows en Linux.
+# Een release maak je met een tag:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Met de hand (Actions > desktop > Run workflow) bouwt hij alleen, zonder release.
+#
+# Ondertekenen: de updatebestanden altijd (TAURI_SIGNING_PRIVATE_KEY). De Mac-app
+# wordt ondertekend en genotariseerd zodra de APPLE_*-geheimen er staan; zonder
+# die geheimen bouwt hij gewoon, alleen niet ondertekend.
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust_targets: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rust_targets: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Linux-bibliotheken
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Testen
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      # De versie komt uit de tag (v0.2.0 wordt 0.2.0), zodat de updater kan vergelijken.
+      - name: App bouwen
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Lege Apple-geheimen niet doorgeven: dan probeert Tauri te ondertekenen en faalt hij.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -z "${!v}" ] && unset "$v"
+          done
+          version=""
+          case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF_NAME#v}" ;; esac
+          if [ -n "$version" ]; then
+            pnpm tauri build --target ${{ matrix.target }} --config "{\"version\":\"$version\"}"
+          else
+            pnpm tauri build --target ${{ matrix.target }}
+          fi
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: 1plek-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz.sig
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe.sig
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage.sig
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+
+  # Bij een tag: alles in één release. latest.json is waar de geïnstalleerde
+  # apps kijken of er iets nieuws is; 1plek.com/download haalt de bestanden
+  # uit de nieuwste release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Vaste namen voor de downloadknoppen
+        run: |
+          set -e
+          cd dist
+          find . -type f -name '*.dmg' -exec mv {} ./1plek-mac.dmg \;
+          find . -type f -name '*_x64-setup.exe' -exec mv {} ./1plek-windows-setup.exe \;
+          find . -type f -name '*_x64-setup.exe.sig' -exec mv {} ./1plek-windows-setup.exe.sig \;
+          find . -type f -name '*.AppImage' -exec mv {} ./1plek-linux.AppImage \;
+          find . -type f -name '*.AppImage.sig' -exec mv {} ./1plek-linux.AppImage.sig \;
+          find . -type f -name '*.deb' -exec mv {} ./1plek-linux.deb \;
+          find . -type f -name '*.rpm' -exec mv {} ./1plek-linux.rpm \;
+          find . -type f -name '*.app.tar.gz' -exec mv {} ./1plek-mac.app.tar.gz \;
+          find . -type f -name '*.app.tar.gz.sig' -exec mv {} ./1plek-mac.app.tar.gz.sig \;
+          find . -mindepth 1 -type d -empty -delete
+          ls -la
+      - name: Release maken
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          version="${TAG#v}"
+          base="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          sig() { tr -d '\n' < "dist/$1"; }
+          jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg n "1plek $version" \
+            --arg mac "$base/1plek-mac.app.tar.gz" --arg macsig "$(sig 1plek-mac.app.tar.gz.sig)" \
+            --arg win "$base/1plek-windows-setup.exe" --arg winsig "$(sig 1plek-windows-setup.exe.sig)" \
+            --arg lin "$base/1plek-linux.AppImage" --arg linsig "$(sig 1plek-linux.AppImage.sig)" \
+            '{version: $v, notes: $n, pub_date: $d, platforms: {
+               "darwin-aarch64": {url: $mac, signature: $macsig},
+               "darwin-x86_64": {url: $mac, signature: $macsig},
+               "windows-x86_64": {url: $win, signature: $winsig},
+               "linux-x86_64": {url: $lin, signature: $linsig}}}' > dist/latest.json
+          cat dist/latest.json
+          pre=""
+          case "$version" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --repo "${{ github.repository }}" --title "1plek ${version}" --notes "1plek voor Mac, Windows en Linux." $pre

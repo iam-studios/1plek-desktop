@@ -54,6 +54,9 @@ pub fn save<R: Runtime>(app: &AppHandle<R>, url: Option<&Url>) -> Result<(), Str
 pub fn is_ours(url: &Url, workspace: Option<&Url>) -> bool {
     match url.scheme() {
         "tauri" | "about" | "data" | "blob" => return true,
+        // Windows serves the app's own pages (the start screen) from
+        // http://tauri.localhost; without this the window stays empty.
+        "http" if url.host_str().is_some_and(|h| h.eq_ignore_ascii_case("tauri.localhost")) => return true,
         "http" if cfg!(debug_assertions) => {}
         "https" => {}
         _ => return false,
@@ -94,5 +97,7 @@ mod tests {
         assert!(!is_ours(&u("https://accounts.google.com/o/oauth2"), ws.as_ref()));
         assert!(!is_ours(&u("https://evil1plek.com/"), None));
         assert!(!is_ours(&u("mailto:a@b.nl"), None));
+        assert!(is_ours(&u("http://tauri.localhost/index.html"), None));
+        assert!(is_ours(&u("https://tauri.localhost/index.html"), None));
     }
 }

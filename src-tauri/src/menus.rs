@@ -1,0 +1,190 @@
+//! The tray menu and (on Mac) the menu bar of the app, with shortcuts.
+//!
+//! What's in them comes partly from the 1plek page (`set_shortcuts`): the parts
+//! of 1plek you use and the top of "Waiting for you". Choosing one tells the
+//! page to open it (`desktop://open`), so the page doesn't reload.
+
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_autostart::ManagerExt as _;
+
+use crate::i18n::{t, Text};
+use crate::shortcuts::Shortcuts;
+
+/// Ids of menu items. App and waiting items carry their index in the list.
+pub mod id {
+    pub const OPEN: &str = "open";
+    pub const NEW_MESSAGE: &str = "new-message";
+    pub const NEW_WINDOW: &str = "new-window";
+    pub const SEARCH: &str = "search";
+    pub const RELOAD: &str = "reload";
+    pub const SWITCH: &str = "switch";
+    pub const AUTOSTART: &str = "autostart";
+    pub const UPDATE: &str = "update";
+    pub const QUIT: &str = "quit";
+    pub const APP: &str = "app:";
+    pub const APP_WINDOW: &str = "appwin:";
+    pub const WAITING: &str = "wait:";
+}
+
+type Items<'a, R> = Vec<Box<dyn IsMenuItem<R> + 'a>>;
+
+fn item<R: Runtime>(app: &AppHandle<R>, id: &str, label: &str, accel: Option<&str>) -> tauri::Result<MenuItem<R>> {
+    MenuItem::with_id(app, id, label, true, accel)
+}
+
+fn app_items<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts, prefix: &str, with_keys: bool) -> tauri::Result<Items<'static, R>> {
+    let mut out: Items<R> = Vec::new();
+    for (i, a) in s.apps.iter().enumerate() {
+        let accel = (with_keys && i < 9).then(|| format!("CmdOrCtrl+{}", i + 1));
+        out.push(Box::new(item(app, &format!("{prefix}{i}"), &a.label, accel.as_deref())?));
+    }
+    Ok(out)
+}
+
+fn refs<'a, R: Runtime>(items: &'a Items<'_, R>) -> Vec<&'a dyn IsMenuItem<R>> {
+    items.iter().map(|b| b.as_ref() as &dyn IsMenuItem<R>).collect()
+}
+
+/// The tray menu: open, new message, the parts of 1plek, what's waiting, settings.
+pub fn tray_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<Menu<R>> {
+    let mut items: Items<R> = Vec::new();
+    items.push(Box::new(item(app, id::OPEN, t(Text::TrayOpen), None)?));
+    items.push(Box::new(item(app, id::NEW_MESSAGE, t(Text::NewMessage), None)?));
+
+    if !s.apps.is_empty() {
+        items.push(Box::new(PredefinedMenuItem::separator(app)?));
+        items.extend(app_items(app, s, id::APP, false)?);
+        let in_window = app_items(app, s, id::APP_WINDOW, false)?;
+        items.push(Box::new(Submenu::with_items(app, t(Text::OpenInNewWindow), true, &refs(&in_window))?));
+    }
+
+    if !s.labels.waiting.is_empty() {
+        items.push(Box::new(PredefinedMenuItem::separator(app)?));
+        items.push(Box::new(MenuItem::new(app, &s.labels.waiting, false, None::<&str>)?));
+        if s.waiting.is_empty() {
+            items.push(Box::new(MenuItem::new(app, &s.labels.nothing_waiting, false, None::<&str>)?));
+        }
+        for (i, w) in s.waiting.iter().enumerate() {
+            items.push(Box::new(item(app, &format!("{}{i}", id::WAITING), &w.label, None)?));
+        }
+    }
+
+    items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    items.push(Box::new(item(app, id::SWITCH, t(Text::TraySwitch), None)?));
+    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+    items.push(Box::new(CheckMenuItem::with_id(app, id::AUTOSTART, t(Text::TrayAutostart), true, autostart_on, None::<&str>)?));
+    items.push(Box::new(item(app, id::UPDATE, t(Text::TrayUpdate), None)?));
+    items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    items.push(Box::new(item(app, id::QUIT, t(Text::TrayQuit), None)?));
+
+    Menu::with_items(app, &refs(&items))
+}
+
+/// The menu bar on Mac: the standard app and edit menus (copy and paste need
+/// them), plus new message/window, search, the parts of 1plek under ⌘1-⌘9 and
+/// the window menu.
+pub fn app_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<Menu<R>> {
+    let app_menu = Submenu::with_items(
+        app,
+        "1plek",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &item(app, id::UPDATE, t(Text::TrayUpdate), None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+    let file = Submenu::with_items(
+        app,
+        t(Text::MenuFile),
+        true,
+        &[
+            &item(app, id::NEW_MESSAGE, t(Text::NewMessage), Some("CmdOrCtrl+N"))?,
+            &item(app, id::NEW_WINDOW, t(Text::NewWindow), Some("CmdOrCtrl+Shift+N"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        t(Text::MenuEdit),
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let mut view_items: Items<R> = Vec::new();
+    view_items.push(Box::new(item(app, id::SEARCH, t(Text::Search), Some("CmdOrCtrl+K"))?));
+    if !s.apps.is_empty() {
+        view_items.push(Box::new(PredefinedMenuItem::separator(app)?));
+        view_items.extend(app_items(app, s, id::APP, true)?);
+    }
+    view_items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    view_items.push(Box::new(item(app, id::RELOAD, t(Text::Reload), Some("CmdOrCtrl+R"))?));
+    view_items.push(Box::new(PredefinedMenuItem::fullscreen(app, None)?));
+    let view = Submenu::with_items(app, t(Text::MenuView), true, &refs(&view_items))?;
+    let window = Submenu::with_items(
+        app,
+        t(Text::MenuWindow),
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, id::OPEN, t(Text::TrayOpen), None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+}
+
+/// Rebuild the tray menu and (Mac) the menu bar with the latest shortcuts.
+pub fn refresh<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) {
+    if let Some(tray) = app.tray_by_id(crate::TRAY) {
+        if let Ok(menu) = tray_menu(app, s) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    if cfg!(target_os = "macos") {
+        if let Ok(menu) = app_menu(app, s) {
+            let _ = app.set_menu(menu);
+        }
+    }
+}
+
+/// Ask the page in the main window to open a path without reloading.
+pub fn open_in_main<R: Runtime>(app: &AppHandle<R>, path: &str) {
+    crate::show_main(app);
+    let _ = app.emit_to(crate::MAIN, "desktop://open", serde_json::json!({ "path": path }));
+}
+
+/// Search in the window you're working in (or the main window).
+pub fn search<R: Runtime>(app: &AppHandle<R>) {
+    let target = app
+        .webview_windows()
+        .into_values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .map(|w| w.label().to_string())
+        .unwrap_or_else(|| crate::MAIN.to_string());
+    if target == crate::MAIN {
+        crate::show_main(app);
+    }
+    let _ = app.emit_to(target.as_str(), "desktop://search", ());
+}
+
+pub fn reload_focused<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false)) {
+        let _ = w.eval("window.location.reload()");
+    }
+}

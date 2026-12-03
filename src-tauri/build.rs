@@ -9,6 +9,7 @@ fn main() {
             "choose_workspace",
             "current_workspace",
             "set_autostart",
+            "set_shortcuts",
             "browser_login",
         ])),
     )

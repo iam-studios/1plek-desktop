@@ -1,0 +1,12 @@
+{
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "oneplek",
+          "mailto"
+        ]
+      }
+    }
+  }
+}

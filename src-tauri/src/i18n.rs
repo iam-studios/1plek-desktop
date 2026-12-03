@@ -35,6 +35,15 @@ pub enum Text {
     UpdateReadyTitle,
     UpToDateTitle,
     UpToDateBody,
+    NewMessage,
+    NewWindow,
+    OpenInNewWindow,
+    Search,
+    Reload,
+    MenuFile,
+    MenuEdit,
+    MenuView,
+    MenuWindow,
 }
 
 pub fn t(text: Text) -> &'static str {
@@ -63,6 +72,24 @@ pub fn t(text: Text) -> &'static str {
         (UpToDateTitle, En) => "1plek is up to date",
         (UpToDateBody, Nl) => "Je hebt de nieuwste versie.",
         (UpToDateBody, En) => "You have the latest version.",
+        (NewMessage, Nl) => "Nieuw bericht",
+        (NewMessage, En) => "New message",
+        (NewWindow, Nl) => "Nieuw venster",
+        (NewWindow, En) => "New window",
+        (OpenInNewWindow, Nl) => "In een nieuw venster",
+        (OpenInNewWindow, En) => "In a new window",
+        (Search, Nl) => "Zoeken",
+        (Search, En) => "Search",
+        (Reload, Nl) => "Opnieuw laden",
+        (Reload, En) => "Reload",
+        (MenuFile, Nl) => "Archief",
+        (MenuFile, En) => "File",
+        (MenuEdit, Nl) => "Wijzig",
+        (MenuEdit, En) => "Edit",
+        (MenuView, Nl) => "Weergave",
+        (MenuView, En) => "View",
+        (MenuWindow, Nl) => "Venster",
+        (MenuWindow, En) => "Window",
     }
 }
 

@@ -9,10 +9,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use shortcuts::Shortcuts;
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_notification::NotificationExt;
@@ -20,16 +21,22 @@ use tauri_plugin_opener::OpenerExt;
 
 mod browser_login;
 mod i18n;
+mod menus;
+mod shortcuts;
 mod workspace;
 
 use browser_login::BrowserLogin;
 use i18n::{t, Text};
 
-const MAIN: &str = "main";
-const TRAY: &str = "tray";
+pub(crate) const MAIN: &str = "main";
+pub(crate) const TRAY: &str = "tray";
 
 #[derive(Default)]
 struct Workspace(Mutex<Option<Url>>);
+
+/// What the page told us for the menus (see shortcuts.rs).
+#[derive(Default)]
+struct ShortcutState(Mutex<Shortcuts>);
 
 static WINDOW_SEQ: AtomicU32 = AtomicU32::new(1);
 
@@ -84,7 +91,7 @@ fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     app.get_webview_window(MAIN)
 }
 
-fn show_main<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn show_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = main_window(app) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -103,6 +110,15 @@ fn navigate_main<R: Runtime>(app: &AppHandle<R>, url: Url) {
 /// `oneplek://iam.1plek.com/inbox?conversation=12` → https://iam.1plek.com/inbox?conversation=12.
 /// `oneplek://open?url=…` works too. Only 1plek addresses; anything else is ignored.
 fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, raw: &Url) {
+    // A mailto: link anywhere on the computer (Mac, once 1plek is the default
+    // mail app): a new message in its own window.
+    if raw.scheme() == "mailto" {
+        match current(app).and_then(|ws| shortcuts::compose_from_mailto(&ws, raw)) {
+            Some(url) => open_window(app, url, Some((900.0, 760.0))),
+            None => show_main(app),
+        }
+        return;
+    }
     // Back from signing in through the browser.
     if raw.path() == "/desktop-callback" {
         if let Some(redeem) = browser_login::finish(&app.state::<BrowserLogin>(), raw) {
@@ -126,6 +142,72 @@ fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, raw: &Url) {
         navigate_main(app, target);
     } else {
         show_main(app);
+    }
+}
+
+/// A new app window on a 1plek address (new message, part of 1plek in its own window).
+fn open_window<R: Runtime>(app: &AppHandle<R>, url: Url, size: Option<(f64, f64)>) {
+    let label = format!("w{}", WINDOW_SEQ.fetch_add(1, Ordering::Relaxed));
+    let (w, h) = size.unwrap_or((1280.0, 820.0));
+    let _ = window_builder(app, &label, WebviewUrl::External(url))
+        .inner_size(w, h)
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(&title);
+        })
+        .build();
+}
+
+fn open_path_in_window<R: Runtime>(app: &AppHandle<R>, path: &str, size: Option<(f64, f64)>) {
+    match current(app).and_then(|ws| shortcuts::in_workspace(&ws, path)) {
+        Some(url) => open_window(app, url, size),
+        None => show_main(app),
+    }
+}
+
+/// What happens when you pick something in the tray menu or the menu bar.
+fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
+    use menus::id;
+    let state = app.state::<ShortcutState>();
+    let shortcuts = state.0.lock().map(|s| s.clone()).unwrap_or_default();
+    let indexed = |prefix: &str, list: &[shortcuts::Shortcut]| -> Option<String> {
+        let i: usize = menu_id.strip_prefix(prefix)?.parse().ok()?;
+        list.get(i).map(|s| s.path.clone())
+    };
+    match menu_id {
+        id::OPEN => show_main(app),
+        id::NEW_MESSAGE => open_path_in_window(app, "/admin/compose?popup=1", Some((900.0, 760.0))),
+        id::NEW_WINDOW => open_path_in_window(app, "/", None),
+        id::SEARCH => menus::search(app),
+        id::RELOAD => menus::reload_focused(app),
+        id::SWITCH => {
+            if let Ok(mut w) = app.state::<Workspace>().0.lock() {
+                *w = None;
+            }
+            let _ = workspace::save(app, None);
+            if let Some(win) = main_window(app) {
+                let _ = win.navigate(start_screen_url());
+            }
+            show_main(app);
+        }
+        id::AUTOSTART => {
+            let launcher = app.autolaunch();
+            let on = launcher.is_enabled().unwrap_or(false);
+            let _ = if on { launcher.disable() } else { launcher.enable() };
+            menus::refresh(app, &shortcuts);
+        }
+        id::UPDATE => check_updates(app.clone(), true),
+        id::QUIT => app.exit(0),
+        other => {
+            if let Some(path) = indexed(id::APP_WINDOW, &shortcuts.apps) {
+                open_path_in_window(app, &path, None);
+            } else if let Some(path) = indexed(id::APP, &shortcuts.apps) {
+                menus::open_in_main(app, &path);
+            } else if let Some(path) = indexed(id::WAITING, &shortcuts.waiting) {
+                menus::open_in_main(app, &path);
+            } else {
+                let _ = other;
+            }
+        }
     }
 }
 
@@ -192,6 +274,19 @@ fn browser_login(app: AppHandle, login: State<BrowserLogin>) -> Result<(), Strin
     app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// The parts of 1plek and the top of "Waiting for you", for the menus.
+#[tauri::command]
+fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcuts) {
+    let cleaned = shortcuts.cleaned();
+    if let Ok(mut s) = state.0.lock() {
+        if s.apps == cleaned.apps && s.waiting == cleaned.waiting && s.labels.waiting == cleaned.labels.waiting {
+            return;
+        }
+        *s = cleaned.clone();
+    }
+    menus::refresh(&app, &cleaned);
+}
+
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     let launcher = app.autolaunch();
@@ -212,43 +307,11 @@ fn start_screen_url() -> Url {
 }
 
 fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", t(Text::TrayOpen), true, None::<&str>)?;
-    let switch = MenuItem::with_id(app, "switch", t(Text::TraySwitch), true, None::<&str>)?;
-    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let autostart = CheckMenuItem::with_id(app, "autostart", t(Text::TrayAutostart), true, autostart_on, None::<&str>)?;
-    let update = MenuItem::with_id(app, "update", t(Text::TrayUpdate), true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", t(Text::TrayQuit), true, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &switch, &sep, &autostart, &update, &sep2, &quit])?;
-
-    let autostart_item = autostart.clone();
+    let menu = menus::tray_menu(app, &Shortcuts::default())?;
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("1plek")
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
-        .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_main(app),
-            "switch" => {
-                if let Ok(mut w) = app.state::<Workspace>().0.lock() {
-                    *w = None;
-                }
-                let _ = workspace::save(app, None);
-                if let Some(win) = main_window(app) {
-                    let _ = win.navigate(start_screen_url());
-                }
-                show_main(app);
-            }
-            "autostart" => {
-                let launcher = app.autolaunch();
-                let on = launcher.is_enabled().unwrap_or(false);
-                let _ = if on { launcher.disable() } else { launcher.enable() };
-                let _ = autostart_item.set_checked(launcher.is_enabled().unwrap_or(false));
-            }
-            "update" => check_updates(app.clone(), true),
-            "quit" => app.exit(0),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 if !cfg!(target_os = "macos") {
@@ -317,6 +380,7 @@ pub fn run() {
         ))
         .manage(Workspace::default())
         .manage(BrowserLogin::default())
+        .manage(ShortcutState::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
             set_unread,
@@ -324,6 +388,7 @@ pub fn run() {
             choose_workspace,
             current_workspace,
             set_autostart,
+            set_shortcuts,
             browser_login
         ])
         .setup(|app| {
@@ -344,6 +409,12 @@ pub fn run() {
                 .build()?;
 
             build_tray(&handle)?;
+            // Mac: our own menu bar (new message, ⌘1-⌘9, search). Windows and
+            // Linux would draw it inside the window, so there it stays off.
+            #[cfg(target_os = "macos")]
+            app.set_menu(menus::app_menu(&handle, &Shortcuts::default())?)?;
+            // One handler for every menu (tray and menu bar), so nothing runs twice.
+            app.on_menu_event(|app, event| handle_menu(app, event.id().as_ref()));
 
             #[cfg(any(windows, target_os = "linux"))]
             {

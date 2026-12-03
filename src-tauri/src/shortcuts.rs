@@ -7,6 +7,7 @@ use tauri::Url;
 
 pub const MAX_APPS: usize = 12;
 pub const MAX_WAITING: usize = 5;
+pub const MAX_ORIGINS: usize = 10;
 const MAX_LABEL: usize = 80;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -31,6 +32,10 @@ pub struct Shortcuts {
     pub waiting: Vec<Shortcut>,
     #[serde(default)]
     pub labels: Labels,
+    /// Own domains of brands whose admin is embedded in 1plek (order chat,
+    /// brand admin). Their frames load in the app instead of the browser.
+    #[serde(default)]
+    pub origins: Vec<String>,
 }
 
 /// A path inside the workspace: starts with one `/`, no scheme, no backslash,
@@ -67,8 +72,34 @@ impl Shortcuts {
                 waiting: clean_label(&self.labels.waiting),
                 nothing_waiting: clean_label(&self.labels.nothing_waiting),
             },
+            origins: clean_origins(self.origins),
         }
     }
+}
+
+/// Only plain https origins with a real host name ("https://14voices.com").
+fn clean_origins(list: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in list {
+        let Ok(url) = Url::parse(raw.trim()) else { continue };
+        let Some(host) = url.host_str() else { continue };
+        if url.scheme() != "https" || !host.contains('.') || url.username() != "" || url.password().is_some() {
+            continue;
+        }
+        let origin = url.origin().ascii_serialization();
+        if !out.contains(&origin) {
+            out.push(origin);
+        }
+        if out.len() == MAX_ORIGINS {
+            break;
+        }
+    }
+    out
+}
+
+/// Does this address belong to one of the embedded brand domains?
+pub fn is_brand_origin(url: &Url, origins: &[String]) -> bool {
+    url.scheme() == "https" && origins.iter().any(|o| *o == url.origin().ascii_serialization())
 }
 
 /// The full address of a path in the chosen workspace.
@@ -143,11 +174,34 @@ mod tests {
             ],
             waiting: (0..9).map(|i| Shortcut { label: format!("Row {i}\nnext"), path: format!("/admin/inbox?conversation={i}") }).collect(),
             labels: Labels::default(),
+            origins: vec![],
         }
         .cleaned();
         assert_eq!(s.apps, vec![Shortcut { label: "Inbox".into(), path: "/admin/inbox".into() }]);
         assert_eq!(s.waiting.len(), MAX_WAITING);
         assert_eq!(s.waiting[0].label, "Row 0 next");
+    }
+
+    #[test]
+    fn keeps_only_https_brand_origins() {
+        let s = Shortcuts {
+            origins: vec![
+                "https://14voices.com".into(),
+                "https://14voices.com/admin".into(),
+                "http://plain.nl".into(),
+                "https://user:pw@x.nl".into(),
+                "https://localhost".into(),
+                "javascript:alert(1)".into(),
+                "https://x.stemacteren.nl".into(),
+            ],
+            ..Default::default()
+        }
+        .cleaned();
+        assert_eq!(s.origins, vec!["https://14voices.com".to_string(), "https://x.stemacteren.nl".to_string()]);
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(is_brand_origin(&u("https://14voices.com/admin/order-chat/venster?c=1"), &s.origins));
+        assert!(!is_brand_origin(&u("https://evil14voices.com/"), &s.origins));
+        assert!(!is_brand_origin(&u("http://14voices.com/"), &s.origins));
     }
 
     #[test]

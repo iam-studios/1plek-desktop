@@ -50,6 +50,17 @@ fn keep_or_open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
     if workspace::is_ours(url, current(app).as_ref()) {
         return true;
     }
+    // Every frame load comes through here, also an embedded brand window (the
+    // order chat on the brand's own domain). Those stay in the app.
+    let brand = app
+        .state::<ShortcutState>()
+        .0
+        .lock()
+        .map(|s| shortcuts::is_brand_origin(url, &s.origins))
+        .unwrap_or(false);
+    if brand {
+        return true;
+    }
     if matches!(url.scheme(), "https" | "http" | "mailto" | "tel") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
@@ -279,7 +290,14 @@ fn browser_login(app: AppHandle, login: State<BrowserLogin>) -> Result<(), Strin
 fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcuts) {
     let cleaned = shortcuts.cleaned();
     if let Ok(mut s) = state.0.lock() {
-        if s.apps == cleaned.apps && s.waiting == cleaned.waiting && s.labels.waiting == cleaned.labels.waiting {
+        let menus_same =
+            s.apps == cleaned.apps && s.waiting == cleaned.waiting && s.labels.waiting == cleaned.labels.waiting;
+        let origins_same = s.origins == cleaned.origins;
+        if menus_same && origins_same {
+            return;
+        }
+        if menus_same {
+            *s = cleaned;
             return;
         }
         *s = cleaned.clone();

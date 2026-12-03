@@ -233,7 +233,10 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         id::UPDATE => check_updates(app.clone(), true),
         id::QUIT => app.exit(0),
         other => {
-            if let Some(path) = indexed(id::APP_WINDOW, &shortcuts.apps) {
+            if let Some(path) = indexed(id::WINDOW, &shortcuts.windows) {
+                let key = path.trim_start_matches('/').replace('/', "-");
+                open_keyed_window(app, &key, &path);
+            } else if let Some(path) = indexed(id::APP_WINDOW, &shortcuts.apps) {
                 open_path_in_window(app, &path, None);
             } else if let Some(path) = indexed(id::APP, &shortcuts.apps) {
                 menus::open_in_main(app, &path);
@@ -353,8 +356,10 @@ fn close_window(window: tauri::WebviewWindow) {
 fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcuts) {
     let cleaned = shortcuts.cleaned();
     if let Ok(mut s) = state.0.lock() {
-        let menus_same =
-            s.apps == cleaned.apps && s.waiting == cleaned.waiting && s.labels.waiting == cleaned.labels.waiting;
+        let menus_same = s.apps == cleaned.apps
+            && s.waiting == cleaned.waiting
+            && s.windows == cleaned.windows
+            && s.labels.waiting == cleaned.labels.waiting;
         let origins_same = s.origins == cleaned.origins;
         if menus_same && origins_same {
             return;

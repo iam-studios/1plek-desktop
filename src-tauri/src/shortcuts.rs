@@ -8,6 +8,7 @@ use tauri::Url;
 pub const MAX_APPS: usize = 12;
 pub const MAX_WAITING: usize = 5;
 pub const MAX_ORIGINS: usize = 10;
+pub const MAX_WINDOWS: usize = 4;
 const MAX_LABEL: usize = 80;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -36,6 +37,10 @@ pub struct Shortcuts {
     /// brand admin). Their frames load in the app instead of the browser.
     #[serde(default)]
     pub origins: Vec<String>,
+    /// Parts of 1plek you'd keep open next to your work (calendar,
+    /// attendance), with their own window page; the tray offers these.
+    #[serde(default)]
+    pub windows: Vec<Shortcut>,
 }
 
 /// A path inside the workspace: starts with one `/`, no scheme, no backslash,
@@ -73,6 +78,7 @@ impl Shortcuts {
                 nothing_waiting: clean_label(&self.labels.nothing_waiting),
             },
             origins: clean_origins(self.origins),
+            windows: clean_list(self.windows, MAX_WINDOWS),
         }
     }
 }
@@ -175,6 +181,7 @@ mod tests {
             waiting: (0..9).map(|i| Shortcut { label: format!("Row {i}\nnext"), path: format!("/admin/inbox?conversation={i}") }).collect(),
             labels: Labels::default(),
             origins: vec![],
+            windows: vec![],
         }
         .cleaned();
         assert_eq!(s.apps, vec![Shortcut { label: "Inbox".into(), path: "/admin/inbox".into() }]);

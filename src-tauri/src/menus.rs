@@ -26,6 +26,7 @@ pub mod id {
     pub const APP: &str = "app:";
     pub const APP_WINDOW: &str = "appwin:";
     pub const WAITING: &str = "wait:";
+    pub const WINDOW: &str = "win:";
 }
 
 type Items<'a, R> = Vec<Box<dyn IsMenuItem<R> + 'a>>;
@@ -47,17 +48,17 @@ fn refs<'a, R: Runtime>(items: &'a Items<'_, R>) -> Vec<&'a dyn IsMenuItem<R>> {
     items.iter().map(|b| b.as_ref() as &dyn IsMenuItem<R>).collect()
 }
 
-/// The tray menu: open, new message, the parts of 1plek, what's waiting, settings.
+/// The tray menu: only quick things (Jasper 2026-12-03: "inbox, HR,
+/// declaraties, voorraad horen hier niet"). Open, new message, the calendar
+/// and attendance in a window of their own, what's waiting, updates, quit.
+/// Switching workspace and opening at login live in the app menu on Mac; on
+/// Windows and Linux there is no app menu, so they stay here.
 pub fn tray_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<Menu<R>> {
     let mut items: Items<R> = Vec::new();
     items.push(Box::new(item(app, id::OPEN, t(Text::TrayOpen), None)?));
     items.push(Box::new(item(app, id::NEW_MESSAGE, t(Text::NewMessage), None)?));
-
-    if !s.apps.is_empty() {
-        items.push(Box::new(PredefinedMenuItem::separator(app)?));
-        items.extend(app_items(app, s, id::APP, false)?);
-        let in_window = app_items(app, s, id::APP_WINDOW, false)?;
-        items.push(Box::new(Submenu::with_items(app, t(Text::OpenInNewWindow), true, &refs(&in_window))?));
+    for (i, w) in s.windows.iter().enumerate() {
+        items.push(Box::new(item(app, &format!("{}{i}", id::WINDOW), &w.label, None)?));
     }
 
     if !s.labels.waiting.is_empty() {
@@ -72,14 +73,21 @@ pub fn tray_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result
     }
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
-    items.push(Box::new(item(app, id::SWITCH, t(Text::TraySwitch), None)?));
-    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
-    items.push(Box::new(CheckMenuItem::with_id(app, id::AUTOSTART, t(Text::TrayAutostart), true, autostart_on, None::<&str>)?));
+    if !cfg!(target_os = "macos") {
+        items.push(Box::new(item(app, id::SETTINGS, t(Text::Settings), None)?));
+        items.push(Box::new(item(app, id::SWITCH, t(Text::TraySwitch), None)?));
+        items.push(Box::new(autostart_item(app)?));
+    }
     items.push(Box::new(item(app, id::UPDATE, t(Text::TrayUpdate), None)?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(item(app, id::QUIT, t(Text::TrayQuit), None)?));
 
     Menu::with_items(app, &refs(&items))
+}
+
+fn autostart_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<CheckMenuItem<R>> {
+    let on = app.autolaunch().is_enabled().unwrap_or(false);
+    CheckMenuItem::with_id(app, id::AUTOSTART, t(Text::TrayAutostart), true, on, None::<&str>)
 }
 
 /// The menu bar on Mac: the standard app and edit menus (copy and paste need
@@ -95,6 +103,8 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<
             &item(app, id::UPDATE, t(Text::TrayUpdate), None)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, id::SETTINGS, t(Text::Settings), Some("CmdOrCtrl+,"))?,
+            &item(app, id::SWITCH, t(Text::TraySwitch), None)?,
+            &autostart_item(app)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,

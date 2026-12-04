@@ -2697,6 +2697,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "mac-notification-sys",
+ "objc2",
  "rand 0.8.8",
  "serde",
  "serde_json",

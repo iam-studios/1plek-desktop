@@ -16,8 +16,10 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, Ru
 use crate::shortcuts;
 
 pub const LABEL: &str = "popover";
-const WIDTH: f64 = 340.0;
-const HEIGHT: f64 = 600.0;
+const WIDTH: f64 = 320.0;
+/// As tall as the screen allows, like Fantastical, up to this height.
+const MAX_HEIGHT: f64 = 760.0;
+const MIN_HEIGHT: f64 = 420.0;
 /// A click on the icon right after the window hid itself (it lost focus to
 /// that very click) must not open it again.
 const REOPEN_GUARD: Duration = Duration::from_millis(400);
@@ -58,24 +60,53 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>, rect: Rect) -> bool {
         return false;
     };
     let builder = crate::window_builder(app, LABEL, WebviewUrl::External(url))
-        .inner_size(WIDTH, HEIGHT)
-        .decorations(false)
+        .inner_size(WIDTH, MIN_HEIGHT)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .transparent(true)
-        .shadow(true)
         .visible(false);
+    // Mac: a real window (native rounded corners and shadow) without a title
+    // bar or window buttons, like Fantastical's panel.
     #[cfg(target_os = "macos")]
-    let builder = builder.visible_on_all_workspaces(true);
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .visible_on_all_workspaces(true);
+    // Windows and Linux: a plain panel without a frame.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false).shadow(true);
     match builder.build() {
         Ok(w) => {
+            #[cfg(target_os = "macos")]
+            hide_window_buttons(&w);
             show(app, &w, rect);
             true
         }
         Err(_) => false,
+    }
+}
+
+/// The close, minimise and zoom buttons don't belong on a panel: clicking
+/// elsewhere closes it.
+#[cfg(target_os = "macos")]
+fn hide_window_buttons<R: Runtime>(w: &WebviewWindow<R>) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    let Ok(ptr) = w.ns_window() else { return };
+    let window = ptr as *mut AnyObject;
+    if window.is_null() {
+        return;
+    }
+    // NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton.
+    for kind in 0usize..3 {
+        unsafe {
+            let button: *mut AnyObject = msg_send![window, standardWindowButton: kind];
+            if !button.is_null() {
+                let _: () = msg_send![button, setHidden: true];
+            }
+        }
     }
 }
 
@@ -100,7 +131,14 @@ fn place<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>, rect: Rect) {
     let size = rect.size.to_physical::<f64>(1.0);
     let monitor = app.monitor_from_point(pos.x, pos.y).ok().flatten();
     let scale = monitor.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0);
-    let (width, height, gap) = (WIDTH * scale, HEIGHT * scale, 6.0 * scale);
+    let gap = 6.0 * scale;
+    // Tall: the work area of this screen minus some air, within bounds.
+    let logical_height = monitor
+        .as_ref()
+        .map(|m| m.work_area().size.height as f64 / scale - 40.0)
+        .unwrap_or(MAX_HEIGHT)
+        .clamp(MIN_HEIGHT, MAX_HEIGHT);
+    let (width, height) = (WIDTH * scale, logical_height * scale);
     let mut x = pos.x + size.width / 2.0 - width / 2.0;
     let mut y = pos.y + size.height + gap;
     if let Some(m) = &monitor {
@@ -113,7 +151,7 @@ fn place<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>, rect: Rect) {
         x = x.min(ax + aw - width - gap).max(ax + gap);
         y = y.min(ay + ah - height - gap).max(ay + gap);
     }
-    let _ = w.set_size(LogicalSize::new(WIDTH, HEIGHT));
+    let _ = w.set_size(LogicalSize::new(WIDTH, logical_height));
     let _ = w.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
 }
 

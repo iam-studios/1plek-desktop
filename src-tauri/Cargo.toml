@@ -41,3 +41,4 @@ strip = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6"
+objc2 = "0.6"

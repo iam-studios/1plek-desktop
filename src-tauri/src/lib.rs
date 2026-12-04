@@ -20,8 +20,10 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 mod browser_login;
+mod day_icons;
 mod i18n;
 mod menus;
+mod popover;
 mod shortcuts;
 mod workspace;
 
@@ -36,16 +38,27 @@ struct Workspace(Mutex<Option<Url>>);
 
 /// What the page told us for the menus (see shortcuts.rs).
 #[derive(Default)]
-struct ShortcutState(Mutex<Shortcuts>);
+pub(crate) struct ShortcutState(pub(crate) Mutex<Shortcuts>);
 
 /// Domains of windows inside a 1plek page (an order chat or brand admin on
 /// the brand's own domain), announced by the page right before it loads one.
 #[derive(Default)]
 struct FrameOrigins(Mutex<Vec<String>>);
 
+/// Where the Mac window buttons sit: vertically centred in the 44px-high
+/// 1plek menu bar (and the start screen keeps that spot free too).
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_X: f64 = 18.0;
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_Y: f64 = 22.0;
+/// Tells the page the window has no title bar of its own (see
+/// `src/lib/desktop-bridge.ts` in 1plek).
+#[cfg(target_os = "macos")]
+const OVERLAY_FLAG: &str = "window.__ONEPLEK_DESKTOP__ = Object.freeze({ titleBar: 'overlay' });";
+
 static WINDOW_SEQ: AtomicU32 = AtomicU32::new(1);
 
-fn current<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
+pub(crate) fn current<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
     app.state::<Workspace>().0.lock().ok().and_then(|w| w.clone())
 }
 
@@ -80,7 +93,7 @@ fn keep_or_open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
 }
 
 /// A window with the rules every 1plek window follows.
-fn window_builder<'a, R: Runtime>(
+pub(crate) fn window_builder<'a, R: Runtime>(
     app: &'a AppHandle<R>,
     label: &str,
     url: WebviewUrl,
@@ -378,8 +391,10 @@ fn open_in_main(app: AppHandle, window: tauri::WebviewWindow, path: String, clos
 
 /// Close the separate window the page runs in (never the main window).
 #[tauri::command]
-fn close_window(window: tauri::WebviewWindow) {
-    if window.label() != MAIN {
+fn close_window(app: AppHandle, window: tauri::WebviewWindow) {
+    if window.label() == popover::LABEL {
+        popover::hide(&app, &window);
+    } else if window.label() != MAIN {
         let _ = window.close();
     }
 }
@@ -389,7 +404,9 @@ fn close_window(window: tauri::WebviewWindow) {
 fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcuts) {
     let cleaned = shortcuts.cleaned();
     if let Ok(mut s) = state.0.lock() {
-        let menus_same = s.apps == cleaned.apps
+        let popover_same = s.popover == cleaned.popover;
+        let menus_same = popover_same
+            && s.apps == cleaned.apps
             && s.waiting == cleaned.waiting
             && s.windows == cleaned.windows
             && s.labels.waiting == cleaned.labels.waiting;
@@ -404,6 +421,7 @@ fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcu
         *s = cleaned.clone();
     }
     menus::refresh(&app, &cleaned);
+    popover::refresh_icon(&app);
 }
 
 /// A page is about to load a window on another domain inside itself (an
@@ -413,6 +431,13 @@ fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcu
 fn allow_frame(state: State<FrameOrigins>, origin: String) -> Result<(), String> {
     let mut list = state.0.lock().map_err(|_| "locked")?;
     shortcuts::add_origin(&mut list, &origin).then_some(()).ok_or_else(|| "invalid".into())
+}
+
+/// Light or dark, following the theme of 1plek: the title bar on Windows,
+/// the window background everywhere (no white flash in a dark theme).
+#[tauri::command]
+fn set_theme(app: AppHandle, dark: bool) {
+    app.set_theme(Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light }));
 }
 
 #[tauri::command]
@@ -441,8 +466,11 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                if !cfg!(target_os = "macos") {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } =
+                event
+            {
+                // The calendar under the icon; without one, as before.
+                if !popover::toggle(tray.app_handle(), rect) && !cfg!(target_os = "macos") {
                     show_main(tray.app_handle());
                 }
             }
@@ -510,6 +538,7 @@ pub fn run() {
         .manage(BrowserLogin::default())
         .manage(ShortcutState::default())
         .manage(FrameOrigins::default())
+        .manage(popover::Popover::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
             set_unread,
@@ -522,26 +551,45 @@ pub fn run() {
             open_in_main,
             close_window,
             browser_login,
-            allow_frame
+            allow_frame,
+            set_theme
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             let saved = workspace::load(&handle);
             *app.state::<Workspace>().0.lock().unwrap() = saved.clone();
 
+            // Development only: start on a given 1plek address (a sign-in
+            // link for testing against the Mini). Never in a release build.
+            #[cfg(debug_assertions)]
+            let saved = match std::env::var("ONEPLEK_START_URL").ok().and_then(|u| Url::parse(&u).ok()) {
+                Some(u) if workspace::is_ours(&u, saved.as_ref()) => Some(u),
+                _ => saved,
+            };
             let start = match saved {
                 Some(url) => WebviewUrl::External(url),
                 None => WebviewUrl::App("index.html".into()),
             };
             // Opened at login: only in the tray, no window.
             let hidden = std::env::args().any(|a| a == "--hidden");
-            window_builder(&handle, MAIN, start)
+            let main = window_builder(&handle, MAIN, start)
                 .inner_size(1360.0, 860.0)
                 .min_inner_size(900.0, 600.0)
-                .visible(!hidden)
-                .build()?;
+                .visible(!hidden);
+            // Mac: no grey title bar above the page. The window buttons sit in
+            // the 1plek menu bar (as in Spotify and Notion); the page leaves
+            // room for them and makes its empty spots the handle to drag the
+            // window, once it reads this flag.
+            #[cfg(target_os = "macos")]
+            let main = main
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_LIGHTS_X, TRAFFIC_LIGHTS_Y))
+                .initialization_script(OVERLAY_FLAG);
+            main.build()?;
 
             build_tray(&handle)?;
+            popover::watch_date(handle.clone());
             // Mac: our own menu bar (new message, ⌘1-⌘9, search). Windows and
             // Linux would draw it inside the window, so there it stays off.
             #[cfg(target_os = "macos")]
@@ -573,6 +621,14 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Closing the main window hides it; 1plek stays in the tray for
             // notifications. Quitting goes through the menu.
+            // The calendar under the tray icon closes when you click elsewhere.
+            if let tauri::WindowEvent::Focused(false) = event {
+                if window.label() == popover::LABEL {
+                    if let Some(w) = window.app_handle().get_webview_window(popover::LABEL) {
+                        popover::hide(window.app_handle(), &w);
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == MAIN {
                     api.prevent_close();

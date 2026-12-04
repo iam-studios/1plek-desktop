@@ -41,6 +41,9 @@ pub struct Shortcuts {
     /// attendance), with their own window page; the tray offers these.
     #[serde(default)]
     pub windows: Vec<Shortcut>,
+    /// The page shown under the tray icon (the calendar), if you have one.
+    #[serde(default)]
+    pub popover: Option<String>,
 }
 
 /// A path inside the workspace: starts with one `/`, no scheme, no backslash,
@@ -79,6 +82,7 @@ impl Shortcuts {
             },
             origins: clean_origins(self.origins),
             windows: clean_list(self.windows, MAX_WINDOWS),
+            popover: self.popover.filter(|p| safe_path(p)),
         }
     }
 }
@@ -202,8 +206,10 @@ mod tests {
             labels: Labels::default(),
             origins: vec![],
             windows: vec![],
+            popover: Some("//evil.com".into()),
         }
         .cleaned();
+        assert_eq!(s.popover, None);
         assert_eq!(s.apps, vec![Shortcut { label: "Inbox".into(), path: "/admin/inbox".into() }]);
         assert_eq!(s.waiting.len(), MAX_WAITING);
         assert_eq!(s.waiting[0].label, "Row 0 next");

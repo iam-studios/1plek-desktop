@@ -15,6 +15,7 @@ fn main() {
             "close_window",
             "browser_login",
             "allow_frame",
+            "set_theme",
         ])),
     )
     .expect("tauri-build");

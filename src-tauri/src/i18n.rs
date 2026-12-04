@@ -63,12 +63,18 @@ pub enum Text {
     MenuWindow,
     Settings,
     Reply,
+    MenuHelp,
+    WhatsNew,
 }
 
 pub fn t(text: Text) -> &'static str {
     use Lang::*;
     use Text::*;
     match (text, lang()) {
+        (MenuHelp, Nl) => "Help",
+        (MenuHelp, En) => "Help",
+        (WhatsNew, Nl) => "Wat is er nieuw",
+        (WhatsNew, En) => "What's new",
         (Reply, Nl) => "Antwoorden",
         (Reply, En) => "Reply",
         (TrayOpen, Nl) => "1plek openen",

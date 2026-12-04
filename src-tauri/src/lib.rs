@@ -243,6 +243,11 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             let _ = app.emit_to(MAIN, "desktop://account", ());
         }
         id::SEARCH => menus::search(app),
+        // "What's new" opens over the page (1plek's own list of changes).
+        id::WHATS_NEW => {
+            show_main(app);
+            let _ = app.emit_to(MAIN, "desktop://whats-new", ());
+        }
         id::RELOAD => menus::reload_focused(app),
         id::SWITCH => {
             if let Ok(mut w) = app.state::<Workspace>().0.lock() {
@@ -601,7 +606,7 @@ pub fn run() {
             // Mac: our own menu bar (new message, ⌘1-⌘9, search). Windows and
             // Linux would draw it inside the window, so there it stays off.
             #[cfg(target_os = "macos")]
-            app.set_menu(menus::app_menu(&handle, &Shortcuts::default())?)?;
+            menus::install_app_menu(&handle, menus::app_menu(&handle, &Shortcuts::default())?)?;
             // One handler for every menu (tray and menu bar), so nothing runs twice.
             app.on_menu_event(|app, event| handle_menu(app, event.id().as_ref()));
 

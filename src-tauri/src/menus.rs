@@ -23,6 +23,7 @@ pub mod id {
     pub const AUTOSTART: &str = "autostart";
     pub const UPDATE: &str = "update";
     pub const QUIT: &str = "quit";
+    pub const WHATS_NEW: &str = "whats-new";
     pub const APP: &str = "app:";
     pub const APP_WINDOW: &str = "appwin:";
     pub const WAITING: &str = "wait:";
@@ -35,6 +36,7 @@ fn item<R: Runtime>(app: &AppHandle<R>, id: &str, label: &str, accel: Option<&st
     MenuItem::with_id(app, id, label, true, accel)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn app_items<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts, prefix: &str, with_keys: bool) -> tauri::Result<Items<'static, R>> {
     let mut out: Items<R> = Vec::new();
     for (i, a) in s.apps.iter().enumerate() {
@@ -93,6 +95,7 @@ fn autostart_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<CheckMenuItem
 /// The menu bar on Mac: the standard app and edit menus (copy and paste need
 /// them), plus new message/window, search, the parts of 1plek under ⌘1-⌘9 and
 /// the window menu.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn app_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<Menu<R>> {
     let app_menu = Submenu::with_items(
         app,
@@ -159,7 +162,35 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<
             &item(app, id::OPEN, t(Text::TrayOpen), None)?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+    // The Help menu: macOS puts its search field here, which finds any menu
+    // item by name.
+    let help = Submenu::with_items(
+        app,
+        t(Text::MenuHelp),
+        true,
+        &[&item(app, id::WHATS_NEW, t(Text::WhatsNew), None)?],
+    )?;
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help])
+}
+
+/// Set the menu bar and tell macOS which menus are the Window and Help menu:
+/// it then lists the open windows in the first (main window, a new message, a
+/// calendar window) and puts its search field in the second. Only works once
+/// the menu is the app's menu, so always set the menu through here.
+#[cfg(target_os = "macos")]
+pub fn install_app_menu<R: Runtime>(app: &AppHandle<R>, menu: Menu<R>) -> tauri::Result<()> {
+    app.set_menu(menu.clone())?;
+    for entry in menu.items()? {
+        if let tauri::menu::MenuItemKind::Submenu(sub) = entry {
+            let text = sub.text().unwrap_or_default();
+            if text == t(Text::MenuWindow) {
+                let _ = sub.set_as_windows_menu_for_nsapp();
+            } else if text == t(Text::MenuHelp) {
+                let _ = sub.set_as_help_menu_for_nsapp();
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Rebuild the tray menu and (Mac) the menu bar with the latest shortcuts.
@@ -169,10 +200,9 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) {
             let _ = tray.set_menu(Some(menu));
         }
     }
-    if cfg!(target_os = "macos") {
-        if let Ok(menu) = app_menu(app, s) {
-            let _ = app.set_menu(menu);
-        }
+    #[cfg(target_os = "macos")]
+    if let Ok(menu) = app_menu(app, s) {
+        let _ = install_app_menu(app, menu);
     }
 }
 

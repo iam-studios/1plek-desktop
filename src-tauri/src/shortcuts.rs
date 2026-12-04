@@ -44,6 +44,9 @@ pub struct Shortcuts {
     /// The page shown under the tray icon (the calendar), if you have one.
     #[serde(default)]
     pub popover: Option<String>,
+    /// The language of the user's 1plek account, for the app's own menus.
+    #[serde(default)]
+    pub lang: Option<String>,
 }
 
 /// A path inside the workspace: starts with one `/`, no scheme, no backslash,
@@ -83,6 +86,7 @@ impl Shortcuts {
             origins: clean_origins(self.origins),
             windows: clean_list(self.windows, MAX_WINDOWS),
             popover: self.popover.filter(|p| safe_path(p)),
+            lang: self.lang.filter(|l| l.len() <= 16 && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')),
         }
     }
 }
@@ -207,6 +211,7 @@ mod tests {
             origins: vec![],
             windows: vec![],
             popover: Some("//evil.com".into()),
+            lang: None,
         }
         .cleaned();
         assert_eq!(s.popover, None);

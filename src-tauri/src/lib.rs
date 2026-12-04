@@ -407,8 +407,10 @@ fn close_window(app: AppHandle, window: tauri::WebviewWindow) {
 #[tauri::command]
 fn set_shortcuts(app: AppHandle, state: State<ShortcutState>, shortcuts: Shortcuts) {
     let cleaned = shortcuts.cleaned();
+    // The menus in the language of your account (not of the computer).
+    let lang_changed = cleaned.lang.as_deref().is_some_and(i18n::set_from_page);
     if let Ok(mut s) = state.0.lock() {
-        let popover_same = s.popover == cleaned.popover;
+        let popover_same = s.popover == cleaned.popover && !lang_changed;
         let menus_same = popover_same
             && s.apps == cleaned.apps
             && s.waiting == cleaned.waiting

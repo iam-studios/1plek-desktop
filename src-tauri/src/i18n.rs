@@ -1,8 +1,21 @@
-//! The app's own text (tray menu, notifications, errors) in Dutch or English,
-//! following the language of the computer. Everything else the user sees is
-//! the 1plek web app itself, which picks its own language.
+//! The app's own text (tray menu, notifications, errors) in Dutch or English.
+//! It follows the language of your 1plek account once the page tells it
+//! (`set_shortcuts`), and the language of the computer until then.
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
+
+/// 0 = not told yet, 1 = Dutch, 2 = English.
+static CHOSEN: AtomicU8 = AtomicU8::new(0);
+
+/// The page's language ("nl", "en-GB" …). Returns true when it changed.
+pub fn set_from_page(locale: &str) -> bool {
+    let next = match lang_from_locale(Some(locale)) {
+        Lang::Nl => 1,
+        Lang::En => 2,
+    };
+    CHOSEN.swap(next, Ordering::Relaxed) != next
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
@@ -19,6 +32,11 @@ pub fn lang_from_locale(locale: Option<&str>) -> Lang {
 }
 
 pub fn lang() -> Lang {
+    match CHOSEN.load(Ordering::Relaxed) {
+        1 => return Lang::Nl,
+        2 => return Lang::En,
+        _ => {}
+    }
     static LANG: OnceLock<Lang> = OnceLock::new();
     *LANG.get_or_init(|| lang_from_locale(sys_locale::get_locale().as_deref()))
 }

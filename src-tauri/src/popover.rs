@@ -17,7 +17,7 @@ use crate::shortcuts;
 
 pub const LABEL: &str = "popover";
 const WIDTH: f64 = 340.0;
-const HEIGHT: f64 = 520.0;
+const HEIGHT: f64 = 600.0;
 /// A click on the icon right after the window hid itself (it lost focus to
 /// that very click) must not open it again.
 const REOPEN_GUARD: Duration = Duration::from_millis(400);

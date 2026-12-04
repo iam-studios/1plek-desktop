@@ -32,6 +32,12 @@ pub mod id {
 
 type Items<'a, R> = Vec<Box<dyn IsMenuItem<R> + 'a>>;
 
+/// "Check for updates", or "Restart to update" once a new version is installed.
+fn update_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<MenuItem<R>> {
+    let label = if crate::update_ready(app).is_some() { t(Text::RestartToUpdate) } else { t(Text::TrayUpdate) };
+    item(app, id::UPDATE, label, None)
+}
+
 fn item<R: Runtime>(app: &AppHandle<R>, id: &str, label: &str, accel: Option<&str>) -> tauri::Result<MenuItem<R>> {
     MenuItem::with_id(app, id, label, true, accel)
 }
@@ -80,7 +86,7 @@ pub fn tray_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result
         items.push(Box::new(item(app, id::SWITCH, t(Text::TraySwitch), None)?));
         items.push(Box::new(autostart_item(app)?));
     }
-    items.push(Box::new(item(app, id::UPDATE, t(Text::TrayUpdate), None)?));
+    items.push(Box::new(update_item(app)?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(item(app, id::QUIT, t(Text::TrayQuit), None)?));
 
@@ -103,7 +109,7 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>, s: &Shortcuts) -> tauri::Result<
         true,
         &[
             &PredefinedMenuItem::about(app, None, None)?,
-            &item(app, id::UPDATE, t(Text::TrayUpdate), None)?,
+            &update_item(app)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, id::SETTINGS, t(Text::Settings), Some("CmdOrCtrl+,"))?,
             &item(app, id::SWITCH, t(Text::TraySwitch), None)?,

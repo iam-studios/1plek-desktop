@@ -37,6 +37,14 @@ pub(crate) const TRAY: &str = "tray";
 #[derive(Default)]
 struct Workspace(Mutex<Option<Url>>);
 
+/// The version that is installed and waits for a restart, if any.
+#[derive(Default)]
+struct UpdateReady(Mutex<Option<String>>);
+
+pub(crate) fn update_ready<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.state::<UpdateReady>().0.lock().ok().and_then(|v| v.clone())
+}
+
 /// What the page told us for the menus (see shortcuts.rs).
 #[derive(Default)]
 pub(crate) struct ShortcutState(pub(crate) Mutex<Shortcuts>);
@@ -265,6 +273,8 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             let _ = if on { launcher.disable() } else { launcher.enable() };
             menus::refresh(app, &shortcuts);
         }
+        // Installed already: restart into it. Otherwise look for one now.
+        id::UPDATE if update_ready(app).is_some() => app.restart(),
         id::UPDATE => check_updates(app.clone(), true),
         id::QUIT => app.exit(0),
         other => {
@@ -293,7 +303,16 @@ fn desktop_info(app: AppHandle) -> serde_json::Value {
         "app": "1plek-desktop",
         "version": app.package_info().version.to_string(),
         "platform": std::env::consts::OS,
+        "updateReady": update_ready(&app),
     })
+}
+
+/// The page's "Update" button: restart into the version that's installed.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    if update_ready(&app).is_some() {
+        app.restart();
+    }
 }
 
 /// The number of things waiting for you: on the Dock icon (Mac, Linux) and in
@@ -505,12 +524,15 @@ fn check_updates<R: Runtime>(app: AppHandle<R>, from_menu: bool) {
             Ok(Some(update)) => {
                 let version = update.version.clone();
                 if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
-                    let _ = app
-                        .notification()
-                        .builder()
-                        .title(t(Text::UpdateReadyTitle))
-                        .body(i18n::update_ready(&version))
-                        .show();
+                    // No system notification (those are for messages from
+                    // people): the page shows a quiet "Update" button, and the
+                    // menus say "Restart to update". Doing nothing is fine too;
+                    // the new version starts next time.
+                    if let Ok(mut ready) = app.state::<UpdateReady>().0.lock() {
+                        *ready = Some(version.clone());
+                    }
+                    let shortcuts = app.state::<ShortcutState>().0.lock().map(|s| s.clone()).unwrap_or_default();
+                    menus::refresh(&app, &shortcuts);
                     let _ = app.emit("desktop://update-installed", version);
                 }
             }
@@ -550,6 +572,7 @@ pub fn run() {
         .manage(ShortcutState::default())
         .manage(FrameOrigins::default())
         .manage(popover::Popover::default())
+        .manage(UpdateReady::default())
         .manage(notifications::Targets::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
@@ -564,7 +587,8 @@ pub fn run() {
             close_window,
             browser_login,
             allow_frame,
-            set_theme
+            set_theme,
+            restart_app
         ])
         .setup(|app| {
             let handle = app.handle().clone();

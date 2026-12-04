@@ -50,7 +50,6 @@ pub enum Text {
     InvalidAddress,
     ChooseWorkspaceFirst,
     CouldNotStartLogin,
-    UpdateReadyTitle,
     UpToDateTitle,
     UpToDateBody,
     NewMessage,
@@ -65,6 +64,7 @@ pub enum Text {
     Reply,
     MenuHelp,
     WhatsNew,
+    RestartToUpdate,
 }
 
 pub fn t(text: Text) -> &'static str {
@@ -73,6 +73,8 @@ pub fn t(text: Text) -> &'static str {
     match (text, lang()) {
         (MenuHelp, Nl) => "Help",
         (MenuHelp, En) => "Help",
+        (RestartToUpdate, Nl) => "Opnieuw starten om bij te werken",
+        (RestartToUpdate, En) => "Restart to update",
         (WhatsNew, Nl) => "Wat is er nieuw",
         (WhatsNew, En) => "What's new",
         (Reply, Nl) => "Antwoorden",
@@ -93,8 +95,6 @@ pub fn t(text: Text) -> &'static str {
         (ChooseWorkspaceFirst, En) => "Choose a workspace first.",
         (CouldNotStartLogin, Nl) => "Inloggen kon niet beginnen.",
         (CouldNotStartLogin, En) => "Couldn't start signing in.",
-        (UpdateReadyTitle, Nl) => "Nieuwe versie van 1plek",
-        (UpdateReadyTitle, En) => "New version of 1plek",
         (UpToDateTitle, Nl) => "1plek is bijgewerkt",
         (UpToDateTitle, En) => "1plek is up to date",
         (UpToDateBody, Nl) => "Je hebt de nieuwste versie.",
@@ -125,14 +125,6 @@ pub fn waiting(count: u32) -> String {
     match lang() {
         Lang::Nl => format!("1plek · {count} wacht op je"),
         Lang::En => format!("1plek · {count} waiting for you"),
-    }
-}
-
-/// Body of the "new version installed" notification.
-pub fn update_ready(version: &str) -> String {
-    match lang() {
-        Lang::Nl => format!("Versie {version} staat klaar en wordt actief als je 1plek opnieuw start."),
-        Lang::En => format!("Version {version} is ready and takes effect the next time you open 1plek."),
     }
 }
 

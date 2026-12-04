@@ -44,12 +44,15 @@ pub enum Text {
     MenuView,
     MenuWindow,
     Settings,
+    Reply,
 }
 
 pub fn t(text: Text) -> &'static str {
     use Lang::*;
     use Text::*;
     match (text, lang()) {
+        (Reply, Nl) => "Antwoorden",
+        (Reply, En) => "Reply",
         (TrayOpen, Nl) => "1plek openen",
         (TrayOpen, En) => "Open 1plek",
         (TraySwitch, Nl) => "Werkruimte wisselen…",

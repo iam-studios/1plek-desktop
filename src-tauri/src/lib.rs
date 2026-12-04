@@ -23,6 +23,7 @@ mod browser_login;
 mod day_icons;
 mod i18n;
 mod menus;
+mod notifications;
 mod popover;
 mod shortcuts;
 mod workspace;
@@ -304,17 +305,20 @@ fn set_unread(app: AppHandle, count: u32) {
     }
 }
 
-/// A system notification. The page decides what it says.
+/// A system notification. The page decides what it says, what a click opens
+/// (`path`, inside the workspace) and whether it can be answered from the
+/// notification (`replyTo`, a conversation id; Mac only).
 #[tauri::command]
-fn notify(app: AppHandle, title: String, body: Option<String>) -> Result<(), String> {
+fn notify(
+    app: AppHandle,
+    title: String,
+    body: Option<String>,
+    path: Option<String>,
+    reply_to: Option<i64>,
+) -> Result<(), String> {
     let title: String = title.chars().take(120).collect();
     let body: String = body.unwrap_or_default().chars().take(400).collect();
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|e| e.to_string())
+    notifications::show(&app, title, body, path, reply_to)
 }
 
 /// Choose the workspace (from the start screen or "Switch workspace").
@@ -539,6 +543,7 @@ pub fn run() {
         .manage(ShortcutState::default())
         .manage(FrameOrigins::default())
         .manage(popover::Popover::default())
+        .manage(notifications::Targets::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
             set_unread,
@@ -589,6 +594,7 @@ pub fn run() {
             main.build()?;
 
             build_tray(&handle)?;
+            notifications::listen(&handle);
             popover::watch_date(handle.clone());
             // Mac: our own menu bar (new message, ⌘1-⌘9, search). Windows and
             // Linux would draw it inside the window, so there it stays off.

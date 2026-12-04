@@ -67,6 +67,9 @@
   .who { color: var(--ink); font-weight: 600; }
   .fade { animation: fade .35s ease both; }
   @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
+.slow { margin-top: 22px; display: grid; gap: 12px; justify-items: center; }
+  .slow p { margin: 0; color: rgba(255,255,255,.7); font-size: 14px; }
+  .slow .primary { width: auto; padding: 0 22px; }
 </style>
 </head>
 <body>
@@ -95,6 +98,12 @@
     <h1 data-t="welcome">Welcome</h1>
     <p class="lead" data-t="opening">Opening your workspace…</p>
     <div class="found"><span id="found-logo"></span><div><b id="found-name"></b><small id="found-host"></small></div><div class="spin"></div></div>
+    <!-- Never a spinner without a way out: after a while, say so and offer a retry. -->
+    <div id="slow" class="slow" hidden>
+      <p data-t="slow">This is taking longer than usual.</p>
+      <button class="primary" id="slow-retry" type="button" data-t="retry">Try again</button>
+      <div class="links"><a id="slow-back" data-t="back">Back</a></div>
+    </div>
   </section>
 
   <section id="step-mail" class="fade" hidden>
@@ -131,6 +140,7 @@
     addressIntro: 'Je vindt het in de adresbalk als je 1plek in de browser gebruikt.', open: 'Openen', back: 'Terug',
     emailPh: 'jij@bedrijf.nl', addressPh: 'jouwbedrijf.1plek.com',
     empty: 'Vul je e-mailadres in.', badEmail: 'Dat lijkt geen e-mailadres.', emptyAddr: 'Vul een adres in.',
+    slow: 'Dit duurt langer dan normaal.', retry: 'Opnieuw proberen',
     offline: 'Geen verbinding. Probeer het zo nog eens.', appOnly: 'Dit scherm werkt alleen in de app.', failed: 'Dat adres werkt niet.',
   } : {
     emailPh: 'you@company.com', addressPh: 'yourcompany.1plek.com',
@@ -152,10 +162,26 @@
     if (focus) setTimeout(() => $(focus).focus(), 30);
   }
 
+  // How long the workspace may take before we offer a retry. A successful
+  // open replaces this page, so the timer simply never fires then.
+  const SLOW_MS = 12000;
+  let slowTimer = null;
+  let lastOpen = null;
   async function open(address, email) {
     if (!invoke) throw new Error(TEXT.appOnly);
+    lastOpen = { address, email };
+    $('slow').hidden = true;
+    clearTimeout(slowTimer);
     await invoke('choose_workspace', { address, email: email || null });
+    slowTimer = setTimeout(() => {
+      show('found');
+      $('slow').hidden = false;
+    }, SLOW_MS);
   }
+  $('slow-retry').addEventListener('click', () => {
+    if (lastOpen) open(lastOpen.address, lastOpen.email).catch(() => { $('slow').hidden = false; });
+  });
+  $('slow-back').addEventListener('click', () => { clearTimeout(slowTimer); $('slow').hidden = true; show('email'); });
 
   $('f-email').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -208,7 +234,13 @@
     err.textContent = '';
     if (!address) { err.textContent = TEXT.emptyAddr; return; }
     $('go-address').disabled = true;
-    try { await open(address, $('email').value.trim()); }
+    try {
+      $('found-name').textContent = address;
+      $('found-host').textContent = '';
+      $('found-logo').innerHTML = '';
+      await open(address, $('email').value.trim());
+      show('found');
+    }
     catch (x) { err.textContent = String((x && x.message) || x || TEXT.failed); $('go-address').disabled = false; }
   });
 

@@ -46,6 +46,19 @@ pub(crate) fn update_ready<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     app.state::<UpdateReady>().0.lock().ok().and_then(|v| v.clone())
 }
 
+/// A newer version exists but is not installed yet. On Windows installing
+/// closes the app, so that only happens when you ask for it (the page's
+/// "Update" button, or the menu).
+#[derive(Default)]
+struct UpdateAvailable(Mutex<Option<String>>);
+
+pub(crate) fn update_available<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.state::<UpdateAvailable>().0.lock().ok().and_then(|v| v.clone())
+}
+
+/// When the page last asked to look for a new version (seconds since start).
+static LAST_PAGE_CHECK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// What the page told us for the menus (see shortcuts.rs).
 #[derive(Default)]
 pub(crate) struct ShortcutState(pub(crate) Mutex<Shortcuts>);
@@ -283,7 +296,7 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         }
         // Installed already: restart into it. Otherwise look for one now.
         id::UPDATE if update_ready(app).is_some() => app.restart(),
-        id::UPDATE => check_updates(app.clone(), true),
+        id::UPDATE => check_updates(app.clone(), true, update_available(app).is_some()),
         id::QUIT => app.exit(0),
         other => {
             if let Some(path) = indexed(id::WINDOW, &shortcuts.windows) {
@@ -312,17 +325,36 @@ fn desktop_info(app: AppHandle) -> serde_json::Value {
         "version": app.package_info().version.to_string(),
         "platform": std::env::consts::OS,
         "updateReady": update_ready(&app),
+        "updateAvailable": update_available(&app),
         "autostart": app.autolaunch().is_enabled().unwrap_or(false),
     })
 }
 
-/// The page's "Update" button: restart into the version that's installed.
+/// The page's "Update" button: restart into the version that's installed, or
+/// install the one that's waiting and then restart.
 #[tauri::command]
 fn restart_app(app: AppHandle) {
     if update_ready(&app).is_some() {
         app.restart();
+    } else {
+        check_updates(app, true, true);
     }
 }
+
+/// The page asks (when you open the bell menu, at most every 10 minutes)
+/// whether there is a new version. The answer comes as an event.
+#[tauri::command]
+fn check_update(app: AppHandle) {
+    let now = START.elapsed().as_secs() + 1;
+    let last = LAST_PAGE_CHECK.load(std::sync::atomic::Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < 600 {
+        return;
+    }
+    LAST_PAGE_CHECK.store(now, std::sync::atomic::Ordering::Relaxed);
+    check_updates(app, false, false);
+}
+
+static START: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
 
 /// The number of things waiting for you: on the Dock icon (Mac, Linux) and in
 /// the tray (everywhere).
@@ -529,13 +561,28 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 /// Checks for a new version and installs it. It takes effect at the next
 /// start; the app never interrupts your work to ask.
-fn check_updates<R: Runtime>(app: AppHandle<R>, from_menu: bool) {
+fn check_updates<R: Runtime>(app: AppHandle<R>, from_menu: bool, restart: bool) {
     use tauri_plugin_updater::UpdaterExt;
     tauri::async_runtime::spawn(async move {
         let Ok(updater) = app.updater() else { return };
         match updater.check().await {
             Ok(Some(update)) => {
                 let version = update.version.clone();
+                let refresh = |app: &AppHandle<R>| {
+                    let shortcuts = app.state::<ShortcutState>().0.lock().map(|s| s.clone()).unwrap_or_default();
+                    menus::refresh(app, &shortcuts);
+                };
+                // Windows closes the app to install, so there we only say a new
+                // version is there and install when you ask (button or menu).
+                if cfg!(target_os = "windows") && !from_menu {
+                    if let Ok(mut available) = app.state::<UpdateAvailable>().0.lock() {
+                        *available = Some(version.clone());
+                    }
+                    refresh(&app);
+                    let _ = app.emit("desktop://update-available", version);
+                    return;
+                }
+                let _ = app.emit("desktop://update-installing", version.clone());
                 if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
                     // No system notification (those are for messages from
                     // people): the page shows a quiet "Update" button, and the
@@ -544,9 +591,16 @@ fn check_updates<R: Runtime>(app: AppHandle<R>, from_menu: bool) {
                     if let Ok(mut ready) = app.state::<UpdateReady>().0.lock() {
                         *ready = Some(version.clone());
                     }
-                    let shortcuts = app.state::<ShortcutState>().0.lock().map(|s| s.clone()).unwrap_or_default();
-                    menus::refresh(&app, &shortcuts);
+                    if let Ok(mut available) = app.state::<UpdateAvailable>().0.lock() {
+                        *available = None;
+                    }
+                    refresh(&app);
                     let _ = app.emit("desktop://update-installed", version);
+                    if restart {
+                        app.restart();
+                    }
+                } else {
+                    let _ = app.emit("desktop://update-failed", version);
                 }
             }
             Ok(None) if from_menu => {
@@ -586,6 +640,7 @@ pub fn run() {
         .manage(FrameOrigins::default())
         .manage(popover::Popover::default())
         .manage(UpdateReady::default())
+        .manage(UpdateAvailable::default())
         .manage(brand_view::BrandViews::default())
         .manage(notifications::Targets::default())
         .invoke_handler(tauri::generate_handler![
@@ -605,7 +660,8 @@ pub fn run() {
             brand_view::brand_view_bounds,
             brand_view::brand_view_hide,
             set_theme,
-            restart_app
+            restart_app,
+            check_update
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -663,11 +719,11 @@ pub fn run() {
             });
 
             if !cfg!(debug_assertions) {
-                check_updates(handle.clone(), false);
+                check_updates(handle.clone(), false, false);
                 let again = handle.clone();
                 std::thread::spawn(move || loop {
                     std::thread::sleep(std::time::Duration::from_secs(6 * 60 * 60));
-                    check_updates(again.clone(), false);
+                    check_updates(again.clone(), false, false);
                 });
             }
             Ok(())

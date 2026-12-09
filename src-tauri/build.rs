@@ -20,6 +20,7 @@ fn main() {
             "brand_view_hide",
             "set_theme",
             "restart_app",
+            "check_update",
         ])),
     )
     .expect("tauri-build");

@@ -65,6 +65,7 @@ pub enum Text {
     MenuHelp,
     WhatsNew,
     RestartToUpdate,
+    UpdateNow,
 }
 
 pub fn t(text: Text) -> &'static str {
@@ -75,6 +76,8 @@ pub fn t(text: Text) -> &'static str {
         (MenuHelp, En) => "Help",
         (RestartToUpdate, Nl) => "Opnieuw starten om bij te werken",
         (RestartToUpdate, En) => "Restart to update",
+        (UpdateNow, Nl) => "Nieuwe versie installeren",
+        (UpdateNow, En) => "Install the new version",
         (WhatsNew, Nl) => "Wat is er nieuw",
         (WhatsNew, En) => "What's new",
         (Reply, Nl) => "Antwoorden",

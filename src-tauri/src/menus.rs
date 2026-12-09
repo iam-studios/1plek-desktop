@@ -34,7 +34,13 @@ type Items<'a, R> = Vec<Box<dyn IsMenuItem<R> + 'a>>;
 
 /// "Check for updates", or "Restart to update" once a new version is installed.
 fn update_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<MenuItem<R>> {
-    let label = if crate::update_ready(app).is_some() { t(Text::RestartToUpdate) } else { t(Text::TrayUpdate) };
+    let label = if crate::update_ready(app).is_some() {
+        t(Text::RestartToUpdate)
+    } else if crate::update_available(app).is_some() {
+        t(Text::UpdateNow)
+    } else {
+        t(Text::TrayUpdate)
+    };
     item(app, id::UPDATE, label, None)
 }
 

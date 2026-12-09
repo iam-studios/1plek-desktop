@@ -34,6 +34,7 @@
     "allow-set-theme",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
-    "allow-restart-app"
+    "allow-restart-app",
+    "allow-check-update"
   ]
 }

@@ -6,7 +6,9 @@
 #
 #   bash scripts/apple-signing-setup.sh ~/Downloads/developerID_application.cer
 #
-# Then asks (hidden) for the app-specific password of the Apple ID
+# Then asks for the Apple Account that is in the developer team (the one you
+# sign in to developer.apple.com with, not the organisation's work address)
+# and (hidden) for its app-specific password
 # (account.apple.com -> Sign-In and Security -> App-Specific Passwords).
 # None of the secrets end up in your shell history.
 set -euo pipefail
@@ -15,7 +17,6 @@ CER="${1:?pass the path of the .cer file}"
 REPO="iam-studios/1plek-desktop"
 DIR="$HOME/.secrets/apple"
 KEY="$DIR/developer-id.key"
-APPLE_ID_EMAIL="contact@iam-studios.com"
 
 [ -f "$KEY" ] || { echo "Key $KEY is missing"; exit 1; }
 
@@ -39,6 +40,8 @@ openssl pkcs12 -export -legacy -inkey "$KEY" -in "$DIR/developer-id.pem" \
        -name "$IDENTITY" -out "$DIR/developer-id.p12" -passout "pass:$P12_PASS"
 chmod 600 "$DIR"/developer-id.*
 
+read -r -p "Apple Account (sign-in address at developer.apple.com): " APPLE_ID_EMAIL
+[ -n "$APPLE_ID_EMAIL" ] || { echo "No Apple Account given"; exit 1; }
 read -rs -p "App-specific password for $APPLE_ID_EMAIL: " APP_PASS; echo
 
 base64 -i "$DIR/developer-id.p12" | gh secret set APPLE_CERTIFICATE -R "$REPO"

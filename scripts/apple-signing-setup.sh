@@ -11,10 +11,13 @@
 # and (hidden) for its app-specific password
 # (account.apple.com -> Sign-In and Security -> App-Specific Passwords).
 # None of the secrets end up in your shell history.
+#
+# Another app of the same team (one Developer ID certificate signs all our
+# apps): REPO=owner/name bash scripts/apple-signing-setup.sh <cer>
 set -euo pipefail
 
 CER="${1:?pass the path of the .cer file}"
-REPO="iam-studios/1plek-desktop"
+REPO="${REPO:-iam-studios/1plek-desktop}"
 DIR="$HOME/.secrets/apple"
 KEY="$DIR/developer-id.key"
 

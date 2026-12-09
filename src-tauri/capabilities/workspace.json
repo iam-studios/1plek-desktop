@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "workspace",
-  "description": "What a 1plek page may do inside the app: tell that it runs in the app, pass on the number of things waiting and the shortcuts for the menus, show a notification, toggle opening at login, start browser sign-in, open settings in a window of their own and listen for what you pick in the menus. Nothing else: no files, no window control (only dragging the window by the menu bar), no switching workspaces.",
+  "description": "What a 1plek page may do inside the app: tell that it runs in the app, pass on the number of things waiting and the shortcuts for the menus, show a notification, toggle opening at login, start browser sign-in, open settings in a window of their own, show a company's admin as a pane in the window (only via the 1plek sign-in route) and listen for what you pick in the menus. Nothing else: no files, no window control (only dragging the window by the menu bar), no switching workspaces.",
   "windows": [
     "main",
     "w*",
@@ -22,6 +22,9 @@
     "allow-set-autostart",
     "allow-set-shortcuts",
     "allow-open-window",
+    "allow-brand-view-show",
+    "allow-brand-view-bounds",
+    "allow-brand-view-hide",
     "allow-open-in-main",
     "allow-close-window",
     "allow-browser-login",

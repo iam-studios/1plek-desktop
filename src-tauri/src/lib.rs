@@ -19,6 +19,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+mod brand_view;
 mod browser_login;
 mod day_icons;
 mod i18n;
@@ -73,7 +74,7 @@ pub(crate) fn current<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
 
 /// Outside 1plek? Open it in the regular browser and keep the app where it is.
 /// That's also how Google sign-in and links in emails end up in the browser.
-fn keep_or_open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
+pub(crate) fn keep_or_open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
     if workspace::is_ours(url, current(app).as_ref()) {
         return true;
     }
@@ -109,8 +110,15 @@ pub(crate) fn window_builder<'a, R: Runtime>(
 ) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
     let nav_app = app.clone();
     let new_app = app.clone();
+    let load_app = app.clone();
     WebviewWindowBuilder::new(app, label, url)
         .title("1plek")
+        // A new page in the window: the brand pane of the old page goes away.
+        .on_page_load(move |webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                brand_view::hide_for(&load_app, webview.label());
+            }
+        })
         .on_navigation(move |url| keep_or_open_outside(&nav_app, url))
         .on_new_window(move |url, features| {
             // A separate 1plek window (new message, reply, conversation in
@@ -191,7 +199,7 @@ fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, raw: &Url) {
 }
 
 /// A new app window on a 1plek address (new message, part of 1plek in its own window).
-fn open_url_window<R: Runtime>(app: &AppHandle<R>, url: Url, size: Option<(f64, f64)>) {
+pub(crate) fn open_url_window<R: Runtime>(app: &AppHandle<R>, url: Url, size: Option<(f64, f64)>) {
     let label = format!("w{}", WINDOW_SEQ.fetch_add(1, Ordering::Relaxed));
     let (w, h) = size.unwrap_or((1280.0, 820.0));
     let _ = window_builder(app, &label, WebviewUrl::External(url))
@@ -573,6 +581,7 @@ pub fn run() {
         .manage(FrameOrigins::default())
         .manage(popover::Popover::default())
         .manage(UpdateReady::default())
+        .manage(brand_view::BrandViews::default())
         .manage(notifications::Targets::default())
         .invoke_handler(tauri::generate_handler![
             desktop_info,
@@ -587,6 +596,9 @@ pub fn run() {
             close_window,
             browser_login,
             allow_frame,
+            brand_view::brand_view_show,
+            brand_view::brand_view_bounds,
+            brand_view::brand_view_hide,
             set_theme,
             restart_app
         ])

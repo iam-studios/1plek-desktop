@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brand-view-show"
+description = "Enables the brand_view_show command without any pre-configured scope."
+commands.allow = ["brand_view_show"]
+
+[[permission]]
+identifier = "deny-brand-view-show"
+description = "Denies the brand_view_show command without any pre-configured scope."
+commands.deny = ["brand_view_show"]

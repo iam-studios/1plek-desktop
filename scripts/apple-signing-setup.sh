@@ -40,7 +40,8 @@ openssl pkcs12 -export -legacy -inkey "$KEY" -in "$DIR/developer-id.pem" \
        -name "$IDENTITY" -out "$DIR/developer-id.p12" -passout "pass:$P12_PASS"
 chmod 600 "$DIR"/developer-id.*
 
-read -r -p "Apple Account (sign-in address at developer.apple.com): " APPLE_ID_EMAIL
+APPLE_ID_EMAIL="${APPLE_ID_EMAIL:-}"
+[ -n "$APPLE_ID_EMAIL" ] || read -r -p "Apple Account (sign-in address at developer.apple.com): " APPLE_ID_EMAIL
 [ -n "$APPLE_ID_EMAIL" ] || { echo "No Apple Account given"; exit 1; }
 read -rs -p "App-specific password for $APPLE_ID_EMAIL: " APP_PASS; echo
 

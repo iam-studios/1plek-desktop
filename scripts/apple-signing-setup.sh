@@ -44,6 +44,7 @@ APPLE_ID_EMAIL="${APPLE_ID_EMAIL:-}"
 [ -n "$APPLE_ID_EMAIL" ] || read -r -p "Apple Account (sign-in address at developer.apple.com): " APPLE_ID_EMAIL
 [ -n "$APPLE_ID_EMAIL" ] || { echo "No Apple Account given"; exit 1; }
 read -rs -p "App-specific password for $APPLE_ID_EMAIL: " APP_PASS; echo
+[ -n "$APP_PASS" ] || { echo "No password given, nothing changed"; exit 1; }
 
 base64 -i "$DIR/developer-id.p12" | gh secret set APPLE_CERTIFICATE -R "$REPO"
 printf '%s' "$P12_PASS"   | gh secret set APPLE_CERTIFICATE_PASSWORD -R "$REPO"

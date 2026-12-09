@@ -77,6 +77,24 @@ jobs:
             pnpm tauri build --target ${{ matrix.target }}
           fi
 
+      # Tauri notarizes the app itself, but not the .dmg around it. Notarize and
+      # staple the .dmg too, so a Mac without internet at first open also
+      # knows Apple checked it.
+      - name: Notarize the dmg
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$APPLE_ID" ] || { echo "No Apple secrets: dmg not notarized"; exit 0; }
+          for dmg in src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg; do
+            xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+          done
+
       - uses: actions/upload-artifact@v5
         with:
           name: 1plek-${{ matrix.target }}

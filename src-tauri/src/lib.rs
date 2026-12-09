@@ -312,6 +312,7 @@ fn desktop_info(app: AppHandle) -> serde_json::Value {
         "version": app.package_info().version.to_string(),
         "platform": std::env::consts::OS,
         "updateReady": update_ready(&app),
+        "autostart": app.autolaunch().is_enabled().unwrap_or(false),
     })
 }
 
@@ -482,7 +483,11 @@ fn set_theme(app: AppHandle, dark: bool) {
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     let launcher = app.autolaunch();
     if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())?;
-    launcher.is_enabled().map_err(|e| e.to_string())
+    let on = launcher.is_enabled().map_err(|e| e.to_string())?;
+    // The check mark in the app and tray menu follows the switch on the page.
+    let shortcuts = app.state::<ShortcutState>().0.lock().map(|s| s.clone()).unwrap_or_default();
+    menus::refresh(&app, &shortcuts);
+    Ok(on)
 }
 
 // ------------------------------------------------------------------- tray

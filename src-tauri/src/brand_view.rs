@@ -71,6 +71,7 @@ pub(crate) async fn brand_view_show(
         let nav_app = app.clone();
         let new_app = app.clone();
         let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+            .disable_drag_drop_handler()
             .on_navigation(move |u| crate::keep_or_open_outside(&nav_app, u))
             .on_new_window(move |u, _features| {
                 // A link the brand opens in a new tab: a 1plek window or the browser.

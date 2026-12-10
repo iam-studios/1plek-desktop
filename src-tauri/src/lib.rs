@@ -126,6 +126,10 @@ pub(crate) fn window_builder<'a, R: Runtime>(
     let load_app = app.clone();
     WebviewWindowBuilder::new(app, label, url)
         .title("1plek")
+        // Let the page handle dropped files itself (a screenshot dragged
+        // onto a chat or note). With the native handler on, the page never
+        // gets the drop.
+        .disable_drag_drop_handler()
         // A new page in the window: the brand pane of the old page goes away.
         .on_page_load(move |webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {

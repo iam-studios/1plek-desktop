@@ -625,7 +625,11 @@ pub fn run() {
         // window that's already open.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            // The calendar under the tray icon is placed by us every time it
+            // opens; a remembered spot (and "was visible") must not win.
+            tauri_plugin_window_state::Builder::default().with_denylist(&[popover::LABEL]).build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -751,8 +755,11 @@ pub fn run() {
         .run(|app, event| {
             // Mac: clicking the Dock icon while the window is hidden.
             #[cfg(target_os = "macos")]
+            // Not when it comes from opening the calendar under the tray icon.
             if let tauri::RunEvent::Reopen { .. } = event {
-                show_main(app);
+                if !popover::just_shown(app) {
+                    show_main(app);
+                }
             }
             let _ = (app, event);
         });

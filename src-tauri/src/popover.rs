@@ -11,7 +11,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, Runtime, WebviewUrl, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, Rect, Runtime, WebviewUrl, WebviewWindow};
 
 use crate::shortcuts;
 
@@ -23,10 +23,17 @@ const MIN_HEIGHT: f64 = 420.0;
 /// A click on the icon right after the window hid itself (it lost focus to
 /// that very click) must not open it again.
 const REOPEN_GUARD: Duration = Duration::from_millis(400);
+/// Space between the icon and the window, in points.
+const GAP: f64 = 4.0;
+/// Showing the window can make macOS send "reopen" (as if you clicked the
+/// Dock icon); for this long after showing, that must not bring up the main
+/// window.
+const SHOWN_GUARD: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub struct Popover {
     hidden_at: Mutex<Option<Instant>>,
+    shown_at: Mutex<Option<Instant>>,
     /// The day shown in the icon (Mac), so it only changes once a day.
     icon_day: Mutex<Option<u32>>,
 }
@@ -111,10 +118,67 @@ fn hide_window_buttons<R: Runtime>(w: &WebviewWindow<R>) {
 }
 
 fn show<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>, rect: Rect) {
+    // Size and place first, so it never appears somewhere else and jumps.
     place(app, w, rect);
-    let _ = w.show();
-    let _ = w.set_focus();
+    if let Ok(mut at) = app.state::<Popover>().shown_at.lock() {
+        *at = Some(Instant::now());
+    }
+    #[cfg(target_os = "macos")]
+    bring_forward_alone(w);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
     let _ = w.emit("desktop://popover-shown", ());
+}
+
+/// Mac: show only this window. The usual show + focus activates the app, and
+/// activating brings the app's MAIN window forward too (the 1plek window
+/// jumped up over whatever you were doing). So this window first becomes key
+/// AND main, and only then is the app activated: activation brings forward
+/// the key and main window, which are now both the calendar.
+#[cfg(target_os = "macos")]
+fn bring_forward_alone<R: Runtime>(w: &WebviewWindow<R>) {
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::msg_send;
+    let Ok(ptr) = w.ns_window() else {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    };
+    let window = ptr as *mut AnyObject;
+    if window.is_null() {
+        return;
+    }
+    unsafe {
+        let _: () = msg_send![window, orderFrontRegardless];
+        let _: () = msg_send![window, makeKeyWindow];
+        let can_be_main: bool = msg_send![window, canBecomeMainWindow];
+        if can_be_main {
+            let _: () = msg_send![window, makeMainWindow];
+        }
+        if let Some(cls) = AnyClass::get(c"NSApplication") {
+            let ns_app: *mut AnyObject = msg_send![cls, sharedApplication];
+            if !ns_app.is_null() {
+                let _: () = msg_send![ns_app, activateIgnoringOtherApps: true];
+            }
+        }
+    }
+}
+
+/// True right after the calendar opened (or while it is open): a "reopen"
+/// from macOS then belongs to the calendar, not to the main window.
+pub fn just_shown<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if app.get_webview_window(LABEL).is_some_and(|w| w.is_visible().unwrap_or(false)) {
+        return true;
+    }
+    app.state::<Popover>()
+        .shown_at
+        .lock()
+        .ok()
+        .and_then(|s| *s)
+        .is_some_and(|at| at.elapsed() < SHOWN_GUARD)
 }
 
 pub fn hide<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
@@ -124,14 +188,42 @@ pub fn hide<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
     }
 }
 
-/// Under the icon, centred on it, inside the screen. With the icon in the
-/// bottom half (Windows taskbar) it opens above the icon instead.
+/// The screen the tray icon is on. Everything here is in physical pixels of
+/// that screen (tray rect and monitor rects use the same convention), so a
+/// plain containment test works; `monitor_from_point` on Mac expects points,
+/// which with a Retina screen picked the wrong screen (or none).
+fn monitor_for_icon<R: Runtime>(app: &AppHandle<R>, cx: f64, cy: f64) -> Option<Monitor> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let contains = |m: &Monitor| {
+        let (p, s) = (m.position(), m.size());
+        cx >= p.x as f64 && cx < p.x as f64 + s.width as f64 && cy >= p.y as f64 && cy < p.y as f64 + s.height as f64
+    };
+    if let Some(m) = monitors.iter().find(|m| contains(m)) {
+        return Some(m.clone());
+    }
+    // A point just off the edge (icon on the very border): the nearest screen.
+    let distance = |m: &Monitor| {
+        let (p, s) = (m.position(), m.size());
+        let dx = (p.x as f64 - cx).max(0.0).max(cx - (p.x as f64 + s.width as f64));
+        let dy = (p.y as f64 - cy).max(0.0).max(cy - (p.y as f64 + s.height as f64));
+        dx * dx + dy * dy
+    };
+    monitors
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .or_else(|| app.primary_monitor().ok().flatten())
+}
+
+/// Under the icon, centred on it, inside the work area of the icon's screen.
+/// With the icon in the bottom half (Windows taskbar) it opens above the icon.
 fn place<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>, rect: Rect) {
-    let pos = rect.position.to_physical::<f64>(1.0);
-    let size = rect.size.to_physical::<f64>(1.0);
-    let monitor = app.monitor_from_point(pos.x, pos.y).ok().flatten();
-    let scale = monitor.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0);
-    let gap = 6.0 * scale;
+    let scale_hint = w.scale_factor().unwrap_or(1.0);
+    let pos = rect.position.to_physical::<f64>(scale_hint);
+    let size = rect.size.to_physical::<f64>(scale_hint);
+    let (cx, cy) = (pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+    let monitor = monitor_for_icon(app, cx, cy);
+    let scale = monitor.as_ref().map(|m| m.scale_factor()).unwrap_or(scale_hint);
+    let gap = GAP * scale;
     // Tall: the work area of this screen minus some air, within bounds.
     let logical_height = monitor
         .as_ref()
@@ -139,20 +231,27 @@ fn place<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>, rect: Rect) {
         .unwrap_or(MAX_HEIGHT)
         .clamp(MIN_HEIGHT, MAX_HEIGHT);
     let (width, height) = (WIDTH * scale, logical_height * scale);
-    let mut x = pos.x + size.width / 2.0 - width / 2.0;
+    let mut x = cx - width / 2.0;
     let mut y = pos.y + size.height + gap;
     if let Some(m) = &monitor {
         let area = m.work_area();
         let (ax, ay) = (area.position.x as f64, area.position.y as f64);
         let (aw, ah) = (area.size.width as f64, area.size.height as f64);
-        if pos.y > ay + ah / 2.0 {
+        if cy > ay + ah / 2.0 {
+            // Taskbar at the bottom: above the icon.
             y = pos.y - height - gap;
         }
         x = x.min(ax + aw - width - gap).max(ax + gap);
-        y = y.min(ay + ah - height - gap).max(ay + gap);
+        y = y.min(ay + ah - height).max(ay);
     }
     let _ = w.set_size(LogicalSize::new(WIDTH, logical_height));
-    let _ = w.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+    // Mac positions windows in points; a physical position would be converted
+    // with the scale of the screen the window is on NOW, which is wrong when it
+    // last opened on another screen. Windows/Linux: physical pixels.
+    #[cfg(target_os = "macos")]
+    let _ = w.set_position(tauri::LogicalPosition::new(x / scale, y / scale));
+    #[cfg(not(target_os = "macos"))]
+    let _ = w.set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32));
 }
 
 /// The tray icon: on Mac today's date (with the calendar) or the 1plek mark;
